@@ -20,6 +20,12 @@ describe("sign-in rules", () => {
     expect(res.success).toBe(false);
   });
 
+  it("lets a worker whose phone is not listed add themselves with a name and team", () => {
+    const base = { action: "worker-join", code: "123456", phone: "0977777777", pin: "12345678" };
+    expect(authBodySchema.safeParse({ ...base, name: "سالم", team: "tabbakh" }).success).toBe(true);
+    expect(authBodySchema.safeParse({ ...base, name: "سالم", team: "boss" }).success).toBe(false);
+  });
+
   it("requires a phone and password to join a shift as a worker", () => {
     expect(WORKER_MIN_PASSWORD).toBe(8);
     expect(authBodySchema.safeParse({ action: "worker-join", code: "123456" }).success).toBe(false);

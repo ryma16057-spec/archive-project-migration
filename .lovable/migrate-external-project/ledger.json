@@ -75,8 +75,8 @@
       "capability": "secrets",
       "source": "VAPID keys auto-generated into app_settings; no env vars",
       "outcome": "VAPID stays in DB; new CODE_PEPPER (generated) and FOREMAN_SIGNUP_CODE (owner-chosen)",
-      "status": "pending",
-      "next_action": "owner sets FOREMAN_SIGNUP_CODE (12+ characters); CODE_PEPPER generated"
+      "status": "verified",
+      "next_action": "FOREMAN_SIGNUP_CODE saved by the owner; CODE_PEPPER generated"
     },
     {
       "capability": "PWA",
@@ -101,7 +101,7 @@
     }
   ],
   "notes": [
-    "Source worker screen (code -> pick name, actions worker-join/worker-select) did not match the source server (code + phone + PIN). Built the server model; user asked to confirm.",
+    "Worker sign-in decided by the owner: shift code + own phone + password. A listed phone enters as the listed worker; an unlisted phone adds itself with a name and team. Verified in browser.",
     "Source hashing (unsalted sha256) replaced with scrypt for passwords and a keyed hash for generated stakeholder codes; stakeholder codes are now 12 digits.",
     "Foreman archive now lists only the foreman's own shifts (source listed every shift to every foreman). Stakeholders and foreman notifications remain shared between foremen, as in the source.",
     "Dropped: unused @google/genai dependency, worker-login action (no screen used it), starter example/doc files."

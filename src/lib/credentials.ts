@@ -27,6 +27,10 @@ export const authBodySchema = z.discriminatedUnion("action", [
     code: z.string().trim().min(3).max(12),
     phone,
     pin: password,
+    // Set when the worker's phone is not on the list: they add themselves to the shift.
+    name: z.string().trim().min(1).max(60).optional(),
+    nickname: z.string().trim().max(60).optional(),
+    team: z.enum(["duwam", "qatr", "radakh", "tabbakh"]).optional(),
     deviceId: z.string().trim().min(8).max(64).optional(),
   }),
 ]);

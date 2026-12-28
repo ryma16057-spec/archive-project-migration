@@ -70,11 +70,6 @@ type WorkerState = {
   }[]
 }
 
-type JoinInfo = {
-  shift: { id: number; code: string; status: string }
-  workers: WorkerRow[]
-}
-
 type ArchiveShift = {
   id: number
   code: string
@@ -119,8 +114,17 @@ function WorkerJoin({ onJoined }: { onJoined: () => void }) {
   const [phone, setPhone] = useState('')
   const [pin, setPin] = useState('')
   const [busy, setBusy] = useState(false)
+  // Set when the phone is not on the foreman's list: the worker adds themselves.
+  const [newShiftCode, setNewShiftCode] = useState<string | null>(null)
+  const [name, setName] = useState('')
+  const [nickname, setNickname] = useState('')
+  const [team, setTeam] = useState<string | null>(null)
 
-  async function submit() {
+  async function submit(profile?: {
+    name: string
+    nickname: string
+    team: string
+  }) {
     if (code.trim().length < 3) {
       toast.error('ادخل كود الوردية')
       return
@@ -135,15 +139,30 @@ function WorkerJoin({ onJoined }: { onJoined: () => void }) {
     }
     setBusy(true)
     try {
-      const res = await api<{ token: string }>('/api/auth', {
+      const res = await api<
+        | { token: string; needsProfile?: false }
+        | { needsProfile: true; shift: { code: string } }
+      >('/api/auth', {
         body: {
           action: 'worker-join',
           code: code.trim(),
           phone: phone.trim(),
           pin,
           deviceId: getDeviceId(),
+          ...(profile
+            ? {
+                name: profile.name,
+                team: profile.team,
+                ...(profile.nickname ? { nickname: profile.nickname } : {}),
+              }
+            : {}),
         },
       })
+      if (res.needsProfile) {
+        setNewShiftCode(res.shift.code)
+        return
+      }
+      setNewShiftCode(null)
       saveSession({ token: res.token, role: 'worker' })
       const push = await enablePush(res.token)
       if (push.ok) toast.success('التنبيهات مفعّلة — توصلك حتى والتطبيق مقفول')
@@ -156,13 +175,85 @@ function WorkerJoin({ onJoined }: { onJoined: () => void }) {
     }
   }
 
+  if (newShiftCode) {
+    return (
+      <div className="min-h-dvh flex flex-col items-center justify-center px-4 gap-8">
+        <header className="text-center space-y-2">
+          <h1 className="text-3xl font-black text-primary">سجّل نفسك</h1>
+          <p className="text-muted-foreground">
+            رقمك ما في قائمة الوردية{' '}
+            <span dir="ltr" className="font-bold">
+              {newShiftCode}
+            </span>{' '}
+            — اكتب اسمك واختار فريقك
+          </p>
+        </header>
+        <div className="w-full max-w-sm space-y-4">
+          <Input
+            aria-label="الاسم"
+            placeholder="الاسم"
+            autoComplete="name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="h-16 text-2xl text-center"
+          />
+          <Input
+            aria-label="اللقب"
+            placeholder="اللقب (اختياري)"
+            value={nickname}
+            onChange={(e) => setNickname(e.target.value)}
+            className="h-14 text-xl text-center"
+          />
+          <div role="group" aria-label="الفريق" className="grid grid-cols-2 gap-2">
+            {WORKER_TEAMS.map((t) => (
+              <Button
+                key={t.id}
+                type="button"
+                variant={team === t.id ? 'default' : 'secondary'}
+                aria-pressed={team === t.id}
+                className="h-14 text-xl font-bold"
+                onClick={() => setTeam(t.id)}
+              >
+                {t.label}
+              </Button>
+            ))}
+          </div>
+          <Button
+            onClick={() => {
+              if (name.trim().length < 1) {
+                toast.error('اكتب اسمك')
+                return
+              }
+              if (!team) {
+                toast.error('اختار فريقك')
+                return
+              }
+              submit({ name: name.trim(), nickname: nickname.trim(), team })
+            }}
+            disabled={busy}
+            className="w-full h-16 text-2xl font-bold"
+          >
+            {busy ? <Loader2 className="animate-spin" /> : 'ادخل الوردية'}
+          </Button>
+          <button
+            type="button"
+            onClick={() => setNewShiftCode(null)}
+            className="block w-full text-center text-muted-foreground hover:text-primary"
+          >
+            رجوع
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="min-h-dvh flex flex-col items-center justify-center px-4 gap-8">
       <div className="text-center space-y-2">
         <h1 className="text-4xl font-black text-primary">عامل</h1>
         <p className="text-muted-foreground">
-          ادخل كود الوردية ورقم تلفونك وكلمة السر. رقمك لازم يكون مسجل عند رئيس
-          الكلة، وأول مرة كلمة السر اللي تكتبها هي البتبقى حقتك.
+          ادخل كود الوردية ورقم تلفونك وكلمة السر. أول مرة، كلمة السر اللي
+          تكتبها هي البتبقى حقتك.
         </p>
       </div>
       <div className="w-full max-w-sm space-y-4">
@@ -200,7 +291,7 @@ function WorkerJoin({ onJoined }: { onJoined: () => void }) {
           onKeyDown={(e) => e.key === 'Enter' && submit()}
         />
         <Button
-          onClick={submit}
+          onClick={() => submit()}
           disabled={busy}
           className="w-full h-16 text-2xl font-bold"
         >

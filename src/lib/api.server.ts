@@ -137,19 +137,13 @@ async function authHandle(body: AuthBody, request: Request): Promise<Response> {
     return json({ token: "cookie", role: "stakeholder" }, 200, { "Set-Cookie": cookie });
   }
 
-  // worker-join: كود الوردية + رقم التلفون لازم يطابق رقمك عند رئيس الكلة
+  // worker-join: كود الوردية + رقم تلفونك وكلمة سرك. الرقم ما لازم يكون في قائمة رئيس الكلة.
   const phone = normalizePhone(body.phone);
   const keys = await takePersonAttempt(phone, address);
   if (!keys) return tooManyAttempts();
 
   const shift = maybe(await db.from("shifts").select("*").eq("code", body.code).maybeSingle());
   if (!shift) return json({ error: "ما فيه وردية بهذا الكود" }, 404);
-
-  const list = unwrap(await db.from("workers").select("*").eq("shift_id", shift.id));
-  const worker = list.find((w) => w.phone && normalizePhone(w.phone) === phone);
-  if (!worker) {
-    return json({ error: "رقمك ما موجود في هذي الوردية، كلم رئيس الكلة يضيف رقمك" }, 404);
-  }
 
   let account = maybe(await db.from("accounts").select("*").eq("phone", phone).maybeSingle());
   if (account) {
@@ -173,11 +167,48 @@ async function authHandle(body: AuthBody, request: Request): Promise<Response> {
     );
   }
   await releaseAttempts(keys);
+  const accountId = account.id;
+
+  const list = unwrap(await db.from("workers").select("*").eq("shift_id", shift.id));
+  // Already in this shift, or the foreman listed this phone.
+  let worker =
+    list.find((w) => w.account_id === accountId) ??
+    list.find((w) => !w.account_id && w.phone && normalizePhone(w.phone) === phone);
+
+  if (!worker) {
+    // Not on the foreman's list: the worker adds themselves with a name and team.
+    if (!body.name || !body.team) {
+      return json({
+        needsProfile: true,
+        shift: { id: shift.id, code: shift.code, status: shift.status },
+      });
+    }
+    if (shift.status !== "active") {
+      return json({ error: "الوردية دي انتهت — ما تقدر تنضاف ليها" }, 400);
+    }
+    if (list.length >= 200) {
+      return json({ error: "الوردية مليانة — كلم رئيس الكلة" }, 400);
+    }
+    worker = unwrap(
+      await db
+        .from("workers")
+        .insert({
+          shift_id: shift.id,
+          name: body.name,
+          nickname: body.nickname || null,
+          team: body.team,
+          phone,
+          account_id: accountId,
+        })
+        .select("*")
+        .single(),
+    );
+  }
 
   unwrap(
     await db
       .from("workers")
-      .update({ account_id: account.id, device_id: body.deviceId ?? worker.device_id })
+      .update({ account_id: accountId, device_id: body.deviceId ?? worker.device_id })
       .eq("id", worker.id),
   );
 
