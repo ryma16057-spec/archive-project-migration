@@ -97,6 +97,7 @@ export type Database = {
       }
       notifications: {
         Row: {
+          account_id: number | null
           body: string
           created_at: string | null
           id: number
@@ -108,6 +109,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          account_id?: number | null
           body: string
           created_at?: string | null
           id?: number
@@ -118,6 +120,7 @@ export type Database = {
           worker_id?: number | null
         }
         Update: {
+          account_id?: number | null
           body?: string
           created_at?: string | null
           id?: number
@@ -128,6 +131,13 @@ export type Database = {
           worker_id?: number | null
         }
         Relationships: [
+          {
+            foreignKeyName: "notifications_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "notifications_shift_id_fkey"
             columns: ["shift_id"]
@@ -196,6 +206,7 @@ export type Database = {
       }
       push_subs: {
         Row: {
+          account_id: number | null
           auth: string
           created_at: string | null
           endpoint: string
@@ -208,6 +219,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          account_id?: number | null
           auth: string
           created_at?: string | null
           endpoint: string
@@ -219,6 +231,7 @@ export type Database = {
           worker_id?: number | null
         }
         Update: {
+          account_id?: number | null
           auth?: string
           created_at?: string | null
           endpoint?: string
@@ -230,6 +243,13 @@ export type Database = {
           worker_id?: number | null
         }
         Relationships: [
+          {
+            foreignKeyName: "push_subs_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "push_subs_shift_id_fkey"
             columns: ["shift_id"]
@@ -387,6 +407,7 @@ export type Database = {
         Row: {
           code_hash: string
           created_at: string | null
+          foreman_account_id: number | null
           id: number
           label: string | null
           session_version: number
@@ -396,6 +417,7 @@ export type Database = {
         Insert: {
           code_hash: string
           created_at?: string | null
+          foreman_account_id?: number | null
           id?: number
           label?: string | null
           session_version?: number
@@ -404,12 +426,21 @@ export type Database = {
         Update: {
           code_hash?: string
           created_at?: string | null
+          foreman_account_id?: number | null
           id?: number
           label?: string | null
           session_version?: number
           type?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "stakeholders_foreman_account_id_fkey"
+            columns: ["foreman_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       workers: {
         Row: {
