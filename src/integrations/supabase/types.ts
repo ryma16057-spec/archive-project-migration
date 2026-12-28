@@ -55,6 +55,7 @@ export type Database = {
         Row: {
           created_at: string
           id: number
+          name: string | null
           phone: string
           pin_hash: string
           role: string
@@ -64,6 +65,7 @@ export type Database = {
         Insert: {
           created_at?: string
           id?: number
+          name?: string | null
           phone: string
           pin_hash: string
           role: string
@@ -72,6 +74,7 @@ export type Database = {
         Update: {
           created_at?: string
           id?: number
+          name?: string | null
           phone?: string
           pin_hash?: string
           role?: string
@@ -405,34 +408,47 @@ export type Database = {
       }
       stakeholders: {
         Row: {
+          account_id: number | null
           code_hash: string
           created_at: string | null
           foreman_account_id: number | null
           id: number
           label: string | null
+          phone: string | null
           session_version: number
           type: string
         }
         ComputedFields: never
         Insert: {
+          account_id?: number | null
           code_hash: string
           created_at?: string | null
           foreman_account_id?: number | null
           id?: number
           label?: string | null
+          phone?: string | null
           session_version?: number
           type: string
         }
         Update: {
+          account_id?: number | null
           code_hash?: string
           created_at?: string | null
           foreman_account_id?: number | null
           id?: number
           label?: string | null
+          phone?: string | null
           session_version?: number
           type?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "stakeholders_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "stakeholders_foreman_account_id_fkey"
             columns: ["foreman_account_id"]
