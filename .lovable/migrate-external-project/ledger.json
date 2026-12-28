@@ -1,0 +1,19 @@
+{
+  "source": "code-archive (wardiyat-al-dahaba-main.zip) — TanStack Start on Netlify, Netlify Database (Postgres) + Drizzle",
+  "capabilities": [
+    {"capability": "code", "source": "src/routes/*.tsx, src/lib, src/components", "outcome": "migrate", "status": "in_progress", "next_action": "port pages and server logic"},
+    {"capability": "schema", "source": "db/schema.ts + netlify/database/migrations", "outcome": "migrate to Lovable Cloud", "status": "in_progress", "next_action": "apply migration"},
+    {"capability": "records", "source": "Netlify Database (no export in archive)", "outcome": "migrate", "status": "pending", "next_action": "user exports per-table CSV/JSON from Netlify Database"},
+    {"capability": "auth identities", "source": "accounts (phone + PIN, sha256), stakeholders (6-digit code, sha256)", "outcome": "keep app-built phone/code sign-in on Lovable Cloud; no email exists so email verification flow does not apply", "status": "in_progress", "next_action": "existing accounts' PINs/codes cannot be carried over; decide re-issue flow when export arrives"},
+    {"capability": "authorization", "source": "bearer sessions table, role checks in api.*.ts", "outcome": "migrate; sessions move to httpOnly cookie, attempt limits added, foreman sign-up gated by owner code", "status": "in_progress", "next_action": "verify"},
+    {"capability": "uploaded file bytes", "source": "none detected", "outcome": "n/a", "status": "verified", "next_action": null},
+    {"capability": "external providers", "source": "Web Push (VAPID via web-push); @google/genai listed in package.json but never imported", "outcome": "web push preserved with a Worker-compatible sender; genai dropped as unused", "status": "in_progress", "next_action": "push delivery needs a real device to verify"},
+    {"capability": "public endpoints", "source": "/api/auth, /api/state, /api/foreman, /api/worker, /api/push, /api/archive", "outcome": "preserve same paths", "status": "in_progress", "next_action": "verify"},
+    {"capability": "callbacks/webhooks", "source": "none detected", "outcome": "n/a", "status": "verified", "next_action": null},
+    {"capability": "schedules", "source": "none detected", "outcome": "n/a", "status": "verified", "next_action": null},
+    {"capability": "secrets", "source": "VAPID keys auto-generated into app_settings; no env vars", "outcome": "VAPID stays in DB; new CODE_PEPPER (generated) and FOREMAN_SIGNUP_CODE (owner-chosen)", "status": "in_progress", "next_action": "owner sets FOREMAN_SIGNUP_CODE"},
+    {"capability": "PWA", "source": "manifest.webmanifest, sw.js (push only), icons", "outcome": "migrate", "status": "in_progress", "next_action": "verify"},
+    {"capability": "cutover", "source": "Netlify deployment", "outcome": "users reinstall/open new URL and re-enable notifications (push subscriptions are bound to the old VAPID key and origin)", "status": "pending", "next_action": "publish, then share new address"},
+    {"capability": "verification", "source": "-", "outcome": "-", "status": "pending", "next_action": "browser flow: foreman, worker, stakeholder"}
+  ]
+}

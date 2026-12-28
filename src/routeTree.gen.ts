@@ -10,33 +10,167 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ForemanRouteImport } from './routes/foreman'
+import { Route as ForemanAppRouteImport } from './routes/foreman-app'
+import { Route as StakeholderRouteImport } from './routes/stakeholder'
+import { Route as WorkerRouteImport } from './routes/worker'
+import { Route as ApiArchiveRouteImport } from './routes/api/archive'
+import { Route as ApiAuthRouteImport } from './routes/api/auth'
+import { Route as ApiForemanRouteImport } from './routes/api/foreman'
+import { Route as ApiPushRouteImport } from './routes/api/push'
+import { Route as ApiStateRouteImport } from './routes/api/state'
+import { Route as ApiWorkerRouteImport } from './routes/api/worker'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ForemanRoute = ForemanRouteImport.update({
+  id: '/foreman',
+  path: '/foreman',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ForemanAppRoute = ForemanAppRouteImport.update({
+  id: '/foreman-app',
+  path: '/foreman-app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StakeholderRoute = StakeholderRouteImport.update({
+  id: '/stakeholder',
+  path: '/stakeholder',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkerRoute = WorkerRouteImport.update({
+  id: '/worker',
+  path: '/worker',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiArchiveRoute = ApiArchiveRouteImport.update({
+  id: '/api/archive',
+  path: '/api/archive',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAuthRoute = ApiAuthRouteImport.update({
+  id: '/api/auth',
+  path: '/api/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiForemanRoute = ApiForemanRouteImport.update({
+  id: '/api/foreman',
+  path: '/api/foreman',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPushRoute = ApiPushRouteImport.update({
+  id: '/api/push',
+  path: '/api/push',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiStateRoute = ApiStateRouteImport.update({
+  id: '/api/state',
+  path: '/api/state',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiWorkerRoute = ApiWorkerRouteImport.update({
+  id: '/api/worker',
+  path: '/api/worker',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/foreman': typeof ForemanRoute
+  '/foreman-app': typeof ForemanAppRoute
+  '/stakeholder': typeof StakeholderRoute
+  '/worker': typeof WorkerRoute
+  '/api/archive': typeof ApiArchiveRoute
+  '/api/auth': typeof ApiAuthRoute
+  '/api/foreman': typeof ApiForemanRoute
+  '/api/push': typeof ApiPushRoute
+  '/api/state': typeof ApiStateRoute
+  '/api/worker': typeof ApiWorkerRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/foreman': typeof ForemanRoute
+  '/foreman-app': typeof ForemanAppRoute
+  '/stakeholder': typeof StakeholderRoute
+  '/worker': typeof WorkerRoute
+  '/api/archive': typeof ApiArchiveRoute
+  '/api/auth': typeof ApiAuthRoute
+  '/api/foreman': typeof ApiForemanRoute
+  '/api/push': typeof ApiPushRoute
+  '/api/state': typeof ApiStateRoute
+  '/api/worker': typeof ApiWorkerRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/foreman': typeof ForemanRoute
+  '/foreman-app': typeof ForemanAppRoute
+  '/stakeholder': typeof StakeholderRoute
+  '/worker': typeof WorkerRoute
+  '/api/archive': typeof ApiArchiveRoute
+  '/api/auth': typeof ApiAuthRoute
+  '/api/foreman': typeof ApiForemanRoute
+  '/api/push': typeof ApiPushRoute
+  '/api/state': typeof ApiStateRoute
+  '/api/worker': typeof ApiWorkerRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/foreman'
+    | '/foreman-app'
+    | '/stakeholder'
+    | '/worker'
+    | '/api/archive'
+    | '/api/auth'
+    | '/api/foreman'
+    | '/api/push'
+    | '/api/state'
+    | '/api/worker'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/foreman'
+    | '/foreman-app'
+    | '/stakeholder'
+    | '/worker'
+    | '/api/archive'
+    | '/api/auth'
+    | '/api/foreman'
+    | '/api/push'
+    | '/api/state'
+    | '/api/worker'
+  id:
+    | '__root__'
+    | '/'
+    | '/foreman'
+    | '/foreman-app'
+    | '/stakeholder'
+    | '/worker'
+    | '/api/archive'
+    | '/api/auth'
+    | '/api/foreman'
+    | '/api/push'
+    | '/api/state'
+    | '/api/worker'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ForemanRoute: typeof ForemanRoute
+  ForemanAppRoute: typeof ForemanAppRoute
+  StakeholderRoute: typeof StakeholderRoute
+  WorkerRoute: typeof WorkerRoute
+  ApiArchiveRoute: typeof ApiArchiveRoute
+  ApiAuthRoute: typeof ApiAuthRoute
+  ApiForemanRoute: typeof ApiForemanRoute
+  ApiPushRoute: typeof ApiPushRoute
+  ApiStateRoute: typeof ApiStateRoute
+  ApiWorkerRoute: typeof ApiWorkerRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +182,91 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/foreman': {
+      id: '/foreman'
+      path: '/foreman'
+      fullPath: '/foreman'
+      preLoaderRoute: typeof ForemanRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/foreman-app': {
+      id: '/foreman-app'
+      path: '/foreman-app'
+      fullPath: '/foreman-app'
+      preLoaderRoute: typeof ForemanAppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stakeholder': {
+      id: '/stakeholder'
+      path: '/stakeholder'
+      fullPath: '/stakeholder'
+      preLoaderRoute: typeof StakeholderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/worker': {
+      id: '/worker'
+      path: '/worker'
+      fullPath: '/worker'
+      preLoaderRoute: typeof WorkerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/archive': {
+      id: '/api/archive'
+      path: '/api/archive'
+      fullPath: '/api/archive'
+      preLoaderRoute: typeof ApiArchiveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/auth': {
+      id: '/api/auth'
+      path: '/api/auth'
+      fullPath: '/api/auth'
+      preLoaderRoute: typeof ApiAuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/foreman': {
+      id: '/api/foreman'
+      path: '/api/foreman'
+      fullPath: '/api/foreman'
+      preLoaderRoute: typeof ApiForemanRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/push': {
+      id: '/api/push'
+      path: '/api/push'
+      fullPath: '/api/push'
+      preLoaderRoute: typeof ApiPushRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/state': {
+      id: '/api/state'
+      path: '/api/state'
+      fullPath: '/api/state'
+      preLoaderRoute: typeof ApiStateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/worker': {
+      id: '/api/worker'
+      path: '/api/worker'
+      fullPath: '/api/worker'
+      preLoaderRoute: typeof ApiWorkerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ForemanRoute: ForemanRoute,
+  ForemanAppRoute: ForemanAppRoute,
+  StakeholderRoute: StakeholderRoute,
+  WorkerRoute: WorkerRoute,
+  ApiArchiveRoute: ApiArchiveRoute,
+  ApiAuthRoute: ApiAuthRoute,
+  ApiForemanRoute: ApiForemanRoute,
+  ApiPushRoute: ApiPushRoute,
+  ApiStateRoute: ApiStateRoute,
+  ApiWorkerRoute: ApiWorkerRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
