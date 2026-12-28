@@ -16,7 +16,6 @@ import {
   normalizePhone,
   randomDigits,
   releaseAttempts,
-  safeEqual,
   takePersonAttempt,
   takeSharedAttempt,
   tooManyAttempts,
@@ -26,7 +25,6 @@ import {
   type SessionRow,
 } from "./auth.server";
 import {
-  SIGNUP_CODE_MIN,
   WORKER_MIN_PASSWORD,
   authBodySchema,
   type AuthBody,
@@ -84,17 +82,10 @@ async function authHandle(body: AuthBody, request: Request): Promise<Response> {
   }
 
   if (body.action === "foreman-register") {
-    // A new foreman needs the owner's sign-up code: the first visitor never becomes foreman.
-    const expected = process.env["FOREMAN_SIGNUP_CODE"] ?? "";
-    if (expected.length < SIGNUP_CODE_MIN) {
-      return json({ error: "تسجيل رئيس كلة جديد مقفول — صاحب التطبيق لسه ما حدد كود التسجيل" }, 503);
-    }
+    // Open sign-up: any foreman registers with a phone and password. Each foreman only ever
+    // sees his own shifts, stakeholders and notifications.
     const keys = await takeSharedAttempt("foreman-signup", address);
     if (!keys) return tooManyAttempts();
-    if (!safeEqual(body.signupCode, expected)) {
-      return json({ error: "كود التسجيل غلط" }, 401);
-    }
-    await releaseAttempts(keys);
     const phone = normalizePhone(body.phone);
     const existing = maybe(
       await db.from("accounts").select("id").eq("phone", phone).maybeSingle(),
@@ -252,12 +243,17 @@ export async function handleAuth(request: Request): Promise<Response> {
 
 // --------------------------------------------------------------- /api/state
 
-async function latestNotifications(role: string, workerId?: number, stakeholderId?: number) {
+async function latestNotifications(
+  role: string,
+  workerId?: number,
+  stakeholderId?: number,
+  accountId?: number,
+) {
   let query = db.from("notifications").select("id, title, body, created_at");
   if (role === "worker" && workerId) query = query.eq("worker_id", workerId);
   else if (role === "stakeholder" && stakeholderId) query = query.eq("stakeholder_id", stakeholderId);
-  else if (role === "foreman")
-    query = query.eq("role", "foreman").is("worker_id", null).is("stakeholder_id", null);
+  else if (role === "foreman" && accountId)
+    query = query.eq("role", "foreman").eq("account_id", accountId);
   else return [];
   const rows = unwrap(await query.order("id", { ascending: false }).limit(30));
   return rows.map((n) => ({ id: n.id, title: n.title, body: n.body, createdAt: n.created_at }));
@@ -300,7 +296,11 @@ async function stakeholderPayouts(stakeholderId: number) {
 async function stateHandle(session: SessionRow): Promise<Response> {
   if (session.role === "foreman" && session.accountId) {
     const stakeholderRows = unwrap(
-      await db.from("stakeholders").select("id, type, label").order("id", { ascending: false }),
+      await db
+        .from("stakeholders")
+        .select("id, type, label")
+        .eq("foreman_account_id", session.accountId)
+        .order("id", { ascending: false }),
     );
     const active = maybe(
       await db
@@ -337,7 +337,7 @@ async function stateHandle(session: SessionRow): Promise<Response> {
       role: "foreman",
       activeShift,
       stakeholders: stakeholderRows,
-      notifications: await latestNotifications("foreman"),
+      notifications: await latestNotifications("foreman", undefined, undefined, session.accountId),
     });
   }
 
@@ -460,13 +460,14 @@ async function uniqueStakeholderCode(): Promise<string> {
   throw new Error("no unique code");
 }
 
-/** A foreman acts only on their own shifts (or ones with no owner recorded). */
+/** A foreman acts only on their own shifts. */
 export function isMine(shift: { foreman_account_id: number | null }, session: SessionRow): boolean {
-  return (
-    session.role !== "foreman" ||
-    !shift.foreman_account_id ||
-    shift.foreman_account_id === session.accountId
-  );
+  return session.role !== "foreman" || shift.foreman_account_id === session.accountId;
+}
+
+/** The foreman who owns a shift, for notifications addressed to him. */
+function ownerOf(shift: { foreman_account_id: number | null }): { accountId?: number } {
+  return shift.foreman_account_id ? { accountId: shift.foreman_account_id } : {};
 }
 
 async function loadShift(id: number) {
@@ -564,6 +565,7 @@ async function foremanHandle(
     }));
     targets.push({
       role: "foreman",
+      ...ownerOf(shift),
       shiftId: shift.id,
       title: `خلصت ${currentLabel}`,
       body: `الوردية ${shift.code}، يلا على ${nextLabel}`,
@@ -586,7 +588,14 @@ async function foremanHandle(
         .eq("id", shift.id),
     );
     const allWorkers = unwrap(await db.from("workers").select("id").eq("shift_id", shift.id));
-    const allStakeholders = unwrap(await db.from("stakeholders").select("id"));
+    const allStakeholders = shift.foreman_account_id
+      ? unwrap(
+          await db
+            .from("stakeholders")
+            .select("id")
+            .eq("foreman_account_id", shift.foreman_account_id),
+        )
+      : [];
     const workerTargets: NotifyTarget[] = allWorkers.map((w) => ({
       role: "worker" as const,
       workerId: w.id,
@@ -612,6 +621,7 @@ async function foremanHandle(
       ...stakeholderTargets,
       {
         role: "foreman",
+        ...ownerOf(shift),
         shiftId: shift.id,
         title: "انتهت الوردية",
         body:
@@ -629,11 +639,13 @@ async function foremanHandle(
     const st = maybe(
       await db
         .from("stakeholders")
-        .select("id, type, label")
+        .select("id, type, label, foreman_account_id")
         .eq("id", body.stakeholderId)
         .maybeSingle(),
     );
-    if (!st) return json({ error: "الحساب ما موجود" }, 400);
+    if (!st || st.foreman_account_id !== session.accountId) {
+      return json({ error: "الحساب ما موجود" }, 400);
+    }
     const outcome = body.outcome;
     const amount = outcome === "amount" ? (body.amount ?? 0) : null;
     unwrap(
@@ -662,6 +674,7 @@ async function foremanHandle(
       },
       {
         role: "foreman",
+        ...ownerOf(shift),
         shiftId: shift.id,
         title: "تم تحديث الحساب",
         body: `${STAKEHOLDER_LABELS[st.type] ?? st.type}${stLabel}، الوردية ${shift.code}`,
@@ -675,7 +688,12 @@ async function foremanHandle(
   const st = unwrap(
     await db
       .from("stakeholders")
-      .insert({ type: body.type, label: body.label || null, code_hash: hashCode(code) })
+      .insert({
+        type: body.type,
+        label: body.label || null,
+        code_hash: hashCode(code),
+        foreman_account_id: session.accountId,
+      })
       .select("id, type, label")
       .single(),
   );
@@ -767,6 +785,7 @@ export async function handlePushSubscribe(request: Request): Promise<Response> {
           p256dh: parsed.data.keys.p256dh,
           auth: parsed.data.keys.auth,
           role: session.role,
+          account_id: session.accountId,
           worker_id: session.workerId,
           stakeholder_id: session.stakeholderId,
           shift_id: session.shiftId,
@@ -788,12 +807,12 @@ export async function handleArchive(request: Request): Promise<Response> {
     if (!session) return unauthorized();
 
     if (session.role === "foreman" && session.accountId) {
-      // Only this foreman's shifts, plus shifts with no owner recorded.
+      // Only this foreman's own shifts.
       const shiftRows = unwrap(
         await db
           .from("shifts")
           .select("*")
-          .or(`foreman_account_id.eq.${session.accountId},foreman_account_id.is.null`)
+          .eq("foreman_account_id", session.accountId)
           .order("id", { ascending: false })
           .limit(200),
       );
@@ -813,7 +832,12 @@ export async function handleArchive(request: Request): Promise<Response> {
               .limit(30000),
           )
         : [];
-      const stRows = unwrap(await db.from("stakeholders").select("id, type, label"));
+      const stRows = unwrap(
+        await db
+          .from("stakeholders")
+          .select("id, type, label")
+          .eq("foreman_account_id", session.accountId),
+      );
       return json({
         role: "foreman",
         shifts: shiftRows.map((s) => ({

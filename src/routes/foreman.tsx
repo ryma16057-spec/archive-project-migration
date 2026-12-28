@@ -32,7 +32,6 @@ function ForemanEntry() {
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [phone, setPhone] = useState('')
   const [pin, setPin] = useState('')
-  const [signupCode, setSignupCode] = useState('')
   const [busy, setBusy] = useState(false)
 
   async function submit() {
@@ -48,21 +47,12 @@ function ForemanEntry() {
       toast.error('اكتب كلمة السر')
       return
     }
-    if (mode === 'register' && signupCode.length < 1) {
-      toast.error('اكتب كود التسجيل اللي عطاك ياه صاحب التطبيق')
-      return
-    }
     setBusy(true)
     try {
       const res = await api<{ token: string; role: 'foreman' }>('/api/auth', {
         body:
           mode === 'register'
-            ? {
-                action: 'foreman-register',
-                phone: phone.trim(),
-                pin,
-                signupCode,
-              }
+            ? { action: 'foreman-register', phone: phone.trim(), pin }
             : { action: 'foreman-login', phone: phone.trim(), pin },
       })
       saveSession({ token: res.token, role: 'foreman' })
@@ -83,7 +73,7 @@ function ForemanEntry() {
         <p className="text-muted-foreground">
           {mode === 'login'
             ? 'ادخل برقم تلفونك وكلمة السر'
-            : 'سجّل حساب جديد بكود التسجيل اللي عطاك ياه صاحب التطبيق'}
+            : 'سجّل حساب جديد برقم تلفونك وكلمة سر تختارها'}
         </p>
       </div>
       <div className="w-full max-w-sm space-y-4">
@@ -113,18 +103,6 @@ function ForemanEntry() {
           className="h-16 text-xl text-center"
           onKeyDown={(e) => e.key === 'Enter' && submit()}
         />
-        {mode === 'register' && (
-          <Input
-            type="password"
-            autoComplete="off"
-            aria-label="كود التسجيل"
-            placeholder="كود التسجيل"
-            value={signupCode}
-            onChange={(e) => setSignupCode(e.target.value)}
-            className="h-16 text-xl text-center"
-            onKeyDown={(e) => e.key === 'Enter' && submit()}
-          />
-        )}
         <Button
           onClick={submit}
           disabled={busy}

@@ -34,6 +34,7 @@ use the editor.
 «وردية الدهابة» — Arabic RTL app for gold-mine shifts, migrated from a Netlify/Drizzle project.
 
 - All user-facing text is Sudanese-flavoured Arabic, RTL, dark-only black/gold theme (tokens in `src/styles.css`). Why: carried over from the original app.
+- Foreman sign-up is open to anyone, so every foreman-side read and write is filtered by the signed-in foreman's account (shifts, stakeholders, notifications, push subscriptions). Why: foremen are strangers to each other.
 - Sign-in is app-built (phone + password for foreman/worker, generated code for stakeholders), not Lovable Cloud auth. Why: users have no email. Rules live in `src/lib/credentials.ts`; hashing, attempt limits and the httpOnly cookie session in `src/lib/auth.server.ts`.
 - Every table is closed to the browser (RLS on, no policies, no anon/authenticated grants). Read and write only in `src/lib/*.server.ts` with `supabaseAdmin`, after `getSession(request)`. Why: the database cannot tell who signed in with an app-built session.
 - The screens call `/api/*` server routes (`src/routes/api/*.ts`, thin files that dynamic-import `src/lib/api.server.ts`) and poll `/api/state`. POST handlers accept only JSON bodies. Why: keeps the original API contract and blocks cross-site form posts.

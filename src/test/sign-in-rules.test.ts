@@ -6,18 +6,18 @@ import { parseWorkerLine } from "@/lib/shared";
 describe("sign-in rules", () => {
   it("refuses a new foreman password shorter than 12 characters", () => {
     expect(FOREMAN_MIN_PASSWORD).toBe(12);
-    const base = { action: "foreman-register", phone: "0912345678", signupCode: "x" };
+    const base = { action: "foreman-register", phone: "0912345678" };
     expect(authBodySchema.safeParse({ ...base, pin: "12345678901" }).success).toBe(false);
     expect(authBodySchema.safeParse({ ...base, pin: "123456789012" }).success).toBe(true);
   });
 
-  it("refuses a new foreman without the owner's sign-up code", () => {
+  it("lets any foreman sign up with only a phone and password, no sign-up code", () => {
     const res = authBodySchema.safeParse({
       action: "foreman-register",
       phone: "0912345678",
       pin: "123456789012",
     });
-    expect(res.success).toBe(false);
+    expect(res.success).toBe(true);
   });
 
   it("lets a worker whose phone is not listed add themselves with a name and team", () => {

@@ -53,6 +53,8 @@ export async function getVapidKeys(): Promise<VapidKeys> {
 
 export type NotifyTarget = {
   role: "foreman" | "worker" | "stakeholder";
+  /** For a foreman target: the foreman's account. */
+  accountId?: number;
   workerId?: number;
   stakeholderId?: number;
   shiftId?: number;
@@ -68,9 +70,10 @@ type Sub = {
   role: string;
   worker_id: number | null;
   stakeholder_id: number | null;
+  account_id: number | null;
 };
 
-const SUB_COLUMNS = "id, endpoint, p256dh, auth, role, worker_id, stakeholder_id";
+const SUB_COLUMNS = "id, endpoint, p256dh, auth, role, worker_id, stakeholder_id, account_id";
 
 async function sendToSub(sub: Sub, keys: VapidKeys, title: string, body: string): Promise<void> {
   try {
@@ -93,12 +96,15 @@ async function sendToSub(sub: Sub, keys: VapidKeys, title: string, body: string)
 }
 
 /** Store a notification row per target, then push to that target's devices. */
-export async function notify(targets: NotifyTarget[]): Promise<void> {
+export async function notify(all: NotifyTarget[]): Promise<void> {
+  // A foreman notification always belongs to one foreman's account.
+  const targets = all.filter((t) => t.role !== "foreman" || t.accountId !== undefined);
   if (targets.length === 0) return;
   unwrap(
     await supabaseAdmin.from("notifications").insert(
       targets.map((t) => ({
         role: t.role,
+        account_id: t.role === "foreman" ? (t.accountId ?? null) : null,
         worker_id: t.workerId ?? null,
         stakeholder_id: t.stakeholderId ?? null,
         shift_id: t.shiftId ?? null,
@@ -112,7 +118,7 @@ export async function notify(targets: NotifyTarget[]): Promise<void> {
   const stakeholderIds = targets.flatMap((t) =>
     t.role === "stakeholder" && t.stakeholderId ? [t.stakeholderId] : [],
   );
-  const wantsForeman = targets.some((t) => t.role === "foreman");
+  const foremanIds = targets.flatMap((t) => (t.role === "foreman" && t.accountId ? [t.accountId] : []));
 
   const subs: Sub[] = [];
   if (workerIds.length > 0) {
@@ -137,15 +143,14 @@ export async function notify(targets: NotifyTarget[]): Promise<void> {
       ),
     );
   }
-  if (wantsForeman) {
+  if (foremanIds.length > 0) {
     subs.push(
       ...unwrap(
         await supabaseAdmin
           .from("push_subs")
           .select(SUB_COLUMNS)
           .eq("role", "foreman")
-          .is("worker_id", null)
-          .is("stakeholder_id", null),
+          .in("account_id", foremanIds),
       ),
     );
   }
@@ -156,7 +161,7 @@ export async function notify(targets: NotifyTarget[]): Promise<void> {
     for (const sub of subs) {
       const match =
         t.role === "foreman"
-          ? sub.role === "foreman"
+          ? sub.role === "foreman" && sub.account_id === t.accountId
           : t.role === "worker"
             ? sub.role === "worker" && sub.worker_id === t.workerId
             : sub.role === "stakeholder" && sub.stakeholder_id === t.stakeholderId;

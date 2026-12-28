@@ -19,22 +19,22 @@
       "capability": "records",
       "source": "Netlify Database (no export in archive)",
       "outcome": "migrate",
-      "status": "pending",
-      "next_action": "user exports per-table CSV/JSON from Netlify Database; preview has no existing records"
+      "status": "accepted",
+      "next_action": "owner chose to skip importing existing records"
     },
     {
       "capability": "auth identities",
       "source": "accounts (phone + PIN, sha256), stakeholders (6-digit code, sha256)",
       "outcome": "keep app-built phone/code sign-in on Lovable Cloud; no email exists so email verification flow does not apply",
-      "status": "pending",
-      "next_action": "no email exists, so sign-in stays phone/code based. Old PIN and code hashes cannot be carried over: imported foremen/workers/stakeholders need new passwords/codes; decide the re-issue flow when the export arrives"
+      "status": "accepted",
+      "next_action": "no import (owner skipped); everyone registers fresh with phone + password"
     },
     {
       "capability": "authorization",
       "source": "bearer sessions table, role checks in api.*.ts",
-      "outcome": "migrate; sessions move to httpOnly cookie, attempt limits added, foreman sign-up gated by owner code",
+      "outcome": "migrate; httpOnly cookie sessions, attempt limits; foreman sign-up open to anyone (owner's decision), all foreman data scoped per account",
       "status": "verified",
-      "next_action": "verified in browser: role checks, worker/stakeholder isolation, attempt limits in place. Foreman sign-up needs FOREMAN_SIGNUP_CODE"
+      "next_action": "none"
     },
     {
       "capability": "uploaded file bytes",
@@ -74,9 +74,9 @@
     {
       "capability": "secrets",
       "source": "VAPID keys auto-generated into app_settings; no env vars",
-      "outcome": "VAPID stays in DB; new CODE_PEPPER (generated) and FOREMAN_SIGNUP_CODE (owner-chosen)",
+      "outcome": "VAPID stays in DB; CODE_PEPPER generated; FOREMAN_SIGNUP_CODE removed at the owner's request",
       "status": "verified",
-      "next_action": "FOREMAN_SIGNUP_CODE saved by the owner; CODE_PEPPER generated"
+      "next_action": "none"
     },
     {
       "capability": "PWA",
@@ -103,7 +103,7 @@
   "notes": [
     "Worker sign-in decided by the owner: shift code + own phone + password. A listed phone enters as the listed worker; an unlisted phone adds itself with a name and team. Verified in browser.",
     "Source hashing (unsalted sha256) replaced with scrypt for passwords and a keyed hash for generated stakeholder codes; stakeholder codes are now 12 digits.",
-    "Foreman archive now lists only the foreman's own shifts (source listed every shift to every foreman). Stakeholders and foreman notifications remain shared between foremen, as in the source.",
+    "Each foreman sees only his own shifts, stakeholders and notifications (the source shared stakeholders, notifications and the archive between all foremen).",
     "Dropped: unused @google/genai dependency, worker-login action (no screen used it), starter example/doc files."
   ]
 }

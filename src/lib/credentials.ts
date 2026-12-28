@@ -3,7 +3,6 @@ import { z } from "zod";
 
 export const FOREMAN_MIN_PASSWORD = 12;
 export const WORKER_MIN_PASSWORD = 8;
-export const SIGNUP_CODE_MIN = 12;
 
 const phone = z.string().trim().min(9).max(15);
 const password = z.string().min(1).max(100);
@@ -16,7 +15,6 @@ export const authBodySchema = z.discriminatedUnion("action", [
     action: z.literal("foreman-register"),
     phone,
     pin: z.string().min(FOREMAN_MIN_PASSWORD).max(100),
-    signupCode: z.string().min(1).max(200),
   }),
   z.object({
     action: z.literal("stakeholder-login"),
