@@ -1,7 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, createFileRoute } from '@tanstack/react-router'
-import { Copy, Flame, Loader2, LogOut, X } from 'lucide-react'
+import {
+  Copy,
+  Flame,
+  Loader2,
+  LogOut,
+  MessageCircle,
+  Search,
+  UserPlus,
+  X,
+} from 'lucide-react'
 import { toast } from 'sonner'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -17,11 +36,13 @@ import { Textarea } from '@/components/ui/textarea'
 import {
   api,
   clearSession,
+  copyText,
   formatDate,
   loadSession,
   syncPush,
 } from '@/lib/client'
 import {
+  JOIN_NOTICE_TITLE,
   STAGES,
   STAGE_LABELS,
   STAKEHOLDER_LABELS,
@@ -32,6 +53,7 @@ import {
   formatAmount,
   nextStage,
   parseWorkerLine,
+  workerMatches,
   type ParsedWorker,
 } from '@/lib/shared'
 
@@ -53,8 +75,11 @@ type WorkerRow = {
   id: number
   name: string
   nickname: string | null
+  phone: string | null
   team: string
 }
+
+const SEEN_JOIN_KEY = 'wardiya_seen_join'
 
 type ForemanState = {
   role: 'foreman'
@@ -107,6 +132,15 @@ function ForemanApp() {
     label: string
     code: string
   } | null>(null)
+  const [query, setQuery] = useState('')
+  // Removing a burn mark deletes it, so it asks first.
+  const [removeBurn, setRemoveBurn] = useState<{
+    worker: WorkerRow
+    stageId: string
+    stageLabel: string
+  } | null>(null)
+  // Join notices stay on screen until the foreman taps «تمام».
+  const [seenJoinId, setSeenJoinId] = useState(0)
   const lastNotifId = useRef(0)
   const firstLoad = useRef(true)
 
@@ -147,6 +181,7 @@ function ForemanApp() {
       return
     }
     token.current = session.token
+    setSeenJoinId(Number(localStorage.getItem(SEEN_JOIN_KEY)) || 0)
     syncPush(session.token)
     refresh()
     const timer = setInterval(refresh, 5000)
@@ -176,6 +211,12 @@ function ForemanApp() {
   }
 
   const shift = state.activeShift
+  const joinNotices = state.notifications.filter(
+    (n) => n.title === JOIN_NOTICE_TITLE && n.id > seenJoinId,
+  )
+  const shownWorkers = shift
+    ? shift.workers.filter((w) => workerMatches(w, query))
+    : []
   const burnCount = (workerId: number) =>
     shift ? shift.absences.filter((a) => a.workerId === workerId).length : 0
 
@@ -185,15 +226,50 @@ function ForemanApp() {
         <h1 className="text-2xl font-black text-primary">رئيس الكلة</h1>
         <Button
           variant="ghost"
-          size="sm"
+          className="h-12 px-4 text-base"
           onClick={() => {
             clearSession()
             navigate({ to: '/' })
           }}
         >
-          <LogOut className="ml-1 h-4 w-4" /> خروج
+          <LogOut className="ml-1 h-5 w-5" /> خروج
         </Button>
       </header>
+
+      {joinNotices.length > 0 && (
+        <section
+          role="status"
+          aria-label={JOIN_NOTICE_TITLE}
+          className="rounded-2xl border-2 border-primary bg-primary/15 p-4 space-y-3"
+        >
+          <h2 className="flex items-center gap-2 text-xl font-black text-primary">
+            <UserPlus className="h-7 w-7 shrink-0" />
+            {JOIN_NOTICE_TITLE}
+          </h2>
+          <ul className="space-y-1">
+            {joinNotices.slice(0, 8).map((n) => (
+              <li key={n.id} className="text-xl font-bold">
+                {n.body}
+              </li>
+            ))}
+          </ul>
+          {joinNotices.length > 8 && (
+            <p className="text-muted-foreground">
+              و{joinNotices.length - 8} غيرهم
+            </p>
+          )}
+          <Button
+            className="w-full h-14 text-xl font-bold"
+            onClick={() => {
+              const top = Math.max(...joinNotices.map((n) => n.id))
+              localStorage.setItem(SEEN_JOIN_KEY, String(top))
+              setSeenJoinId(top)
+            }}
+          >
+            تمام
+          </Button>
+        </section>
+      )}
 
       <Tabs defaultValue="shift">
         <TabsList className="grid grid-cols-4 h-14 w-full">
@@ -214,28 +290,17 @@ function ForemanApp() {
         <TabsContent value="shift" className="space-y-4 pt-4">
           {shift ? (
             <>
-              <div className="rounded-2xl border border-primary/40 bg-card p-5 text-center space-y-1">
-                <p className="text-sm text-muted-foreground">
+              <div className="rounded-2xl border border-primary/40 bg-card p-5 text-center space-y-3">
+                <p className="text-base text-muted-foreground">
                   كود الوردية — شاركه مع العمال
                 </p>
                 <p
-                  className="text-5xl font-black tracking-[0.3em] text-primary"
+                  className="text-5xl font-black tracking-[0.2em] text-primary"
                   dir="ltr"
                 >
                   {shift.code}
                 </p>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(shift.code).then(
-                      () => toast('تم نسخ الكود'),
-                      () => toast.error('ما قدرنا ننسخ — انسخه بيديك'),
-                    )
-                  }}
-                >
-                  <Copy className="ml-1 h-4 w-4" /> نسخ
-                </Button>
+                <ShiftCodeActions code={shift.code} />
               </div>
 
               <div className="flex flex-wrap gap-2 justify-center">
@@ -277,17 +342,33 @@ function ForemanApp() {
 
               <section className="space-y-3">
                 <h2 className="text-lg font-bold text-primary">
-                  العمال — علّم X على الغايب (حرقة)
+                  العمال ({shift.workers.length}) — علّم X على الغايب (حرقة)
                 </h2>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute start-4 top-1/2 h-6 w-6 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    type="search"
+                    aria-label="بحث في العمال"
+                    placeholder="بحث بالاسم أو رقم التلفون"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    className="h-14 ps-13 text-xl"
+                  />
+                </div>
+                {shownWorkers.length === 0 && (
+                  <p className="py-4 text-center text-lg text-muted-foreground">
+                    ما لقينا عامل بهذا الاسم أو الرقم
+                  </p>
+                )}
                 {WORKER_TEAMS.map((team) => {
-                  const members = shift.workers.filter(
+                  const members = shownWorkers.filter(
                     (w) => w.team === team.id,
                   )
                   if (members.length === 0) return null
                   return (
                     <div key={team.id} className="space-y-2">
-                      <p className="text-sm font-bold text-muted-foreground">
-                        {team.label}
+                      <p className="text-base font-bold text-muted-foreground">
+                        {team.label} ({members.length})
                       </p>
                       {members.map((w) => (
                         <div
@@ -295,9 +376,17 @@ function ForemanApp() {
                           className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3"
                         >
                           <div className="min-w-0">
-                            <p className="font-bold truncate">
+                            <p className="text-lg font-bold truncate">
                               {displayName(w)}
                             </p>
+                            {w.phone && (
+                              <p
+                                className="text-base text-muted-foreground text-right"
+                                dir="ltr"
+                              >
+                                {w.phone}
+                              </p>
+                            )}
                             {burnCount(w.id) > 0 && (
                               <Badge
                                 variant="destructive"
@@ -311,11 +400,11 @@ function ForemanApp() {
                           <Button
                             variant="destructive"
                             size="icon"
-                            className="h-12 w-12 text-2xl font-black shrink-0"
+                            className="h-14 w-14 text-2xl font-black shrink-0"
                             aria-label={`حرقة لـ ${displayName(w)}`}
                             onClick={() => setBurnWorker(w)}
                           >
-                            <X className="h-6 w-6" />
+                            <X className="h-7 w-7" />
                           </Button>
                         </div>
                       ))}
@@ -351,8 +440,8 @@ function ForemanApp() {
                   className="rounded-xl border border-border bg-card px-4 py-3"
                 >
                   <p className="font-bold">{n.title}</p>
-                  <p className="text-sm text-muted-foreground">{n.body}</p>
-                  <p className="text-xs text-muted-foreground/70">
+                  <p className="text-base text-muted-foreground">{n.body}</p>
+                  <p className="text-sm text-muted-foreground/70">
                     {formatDate(n.createdAt)}
                   </p>
                 </div>
@@ -371,7 +460,7 @@ function ForemanApp() {
         </TabsContent>
 
         <TabsContent value="accounts" className="space-y-4 pt-4">
-          <p className="text-sm text-muted-foreground">
+          <p className="text-base text-muted-foreground">
             أنشئ كود سري لكل مستثمر أو صاحب خط أو صاحب لوري — الكود يظهر لك مرة
             وحدة، سلّمه له. مبالغهم تكتبها من تبويب الأرشيف بعد نهاية كل وردية.
           </p>
@@ -524,17 +613,24 @@ function ForemanApp() {
                 <Button
                   key={s.id}
                   variant={marked ? 'destructive' : 'secondary'}
-                  className="h-14 text-lg font-bold"
+                  className="h-16 text-xl font-bold"
                   onClick={async () => {
                     if (!burnWorker || !shift) return
+                    if (marked) {
+                      setRemoveBurn({
+                        worker: burnWorker,
+                        stageId: s.id,
+                        stageLabel: s.label,
+                      })
+                      return
+                    }
                     const ok = await action({
                       action: 'absence',
                       shiftId: shift.id,
                       workerId: burnWorker.id,
                       stage: s.id,
                     })
-                    if (ok)
-                      toast(marked ? 'شلت الحرقة' : `انحطت X في ${s.label}`)
+                    if (ok) toast(`انحطت X في ${s.label}`)
                   }}
                 >
                   {marked ? <X className="ml-1 h-5 w-5" /> : null}
@@ -559,23 +655,53 @@ function ForemanApp() {
             </DialogDescription>
           </DialogHeader>
           <p
-            className="text-6xl font-black text-center tracking-[0.3em] text-primary"
+            className="text-5xl font-black text-center tracking-[0.2em] text-primary"
             dir="ltr"
           >
             {newCode}
           </p>
-          <Button
-            className="h-14 text-xl font-bold"
-            onClick={() => {
-              navigator.clipboard
-                ?.writeText(newCode ?? '')
-                .then(() => toast('تم النسخ'))
-            }}
-          >
-            <Copy className="ml-2 h-5 w-5" /> نسخ الكود
-          </Button>
+          {newCode && <ShiftCodeActions code={newCode} />}
         </DialogContent>
       </Dialog>
+
+      {/* Confirm before removing a burn mark */}
+      <AlertDialog
+        open={removeBurn !== null}
+        onOpenChange={(open) => !open && setRemoveBurn(null)}
+      >
+        <AlertDialogContent className="rounded-2xl">
+          <AlertDialogHeader className="text-right sm:text-right">
+            <AlertDialogTitle className="text-2xl">
+              تشيل الحرقة؟
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-lg">
+              {removeBurn
+                ? `حرقة ${displayName(removeBurn.worker)} في ${removeBurn.stageLabel} بتتمسح.`
+                : ''}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-3 sm:space-x-0">
+            <AlertDialogCancel className="h-14 text-xl font-bold">
+              لا، خليها
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="h-14 text-xl font-bold bg-destructive text-white hover:bg-destructive/90"
+              onClick={async () => {
+                if (!removeBurn || !shift) return
+                const ok = await action({
+                  action: 'absence',
+                  shiftId: shift.id,
+                  workerId: removeBurn.worker.id,
+                  stage: removeBurn.stageId,
+                })
+                if (ok) toast('شلت الحرقة')
+              }}
+            >
+              أيوه، شيلها
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Stakeholder code dialog */}
       <Dialog
@@ -592,23 +718,53 @@ function ForemanApp() {
             </DialogDescription>
           </DialogHeader>
           <p
-            className="text-6xl font-black text-center tracking-[0.3em] text-primary"
+            className="text-4xl font-black text-center tracking-[0.1em] text-primary"
             dir="ltr"
           >
             {createdStakeholder?.code}
           </p>
           <Button
             className="h-14 text-xl font-bold"
-            onClick={() => {
-              navigator.clipboard
-                ?.writeText(createdStakeholder?.code ?? '')
-                .then(() => toast('تم النسخ'))
+            onClick={async () => {
+              const ok = await copyText(createdStakeholder?.code ?? '')
+              if (ok) toast('تم النسخ')
+              else toast.error('ما قدرنا ننسخ — انسخه بيديك')
             }}
           >
             <Copy className="ml-2 h-5 w-5" /> نسخ الكود
           </Button>
         </DialogContent>
       </Dialog>
+    </div>
+  )
+}
+
+/** Copy and WhatsApp-share buttons shown next to a shift code. */
+function ShiftCodeActions({ code }: { code: string }) {
+  const origin = typeof window === 'undefined' ? '' : window.location.origin
+  const message = `كود وردية الدهابة: ${code}\nادخل من هنا: ${origin}/worker`
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      <Button
+        variant="secondary"
+        className="h-14 text-xl font-bold"
+        onClick={async () => {
+          if (await copyText(code)) toast('تم نسخ الكود')
+          else toast.error('ما قدرنا ننسخ — انسخه بيديك')
+        }}
+      >
+        <Copy className="h-6 w-6" /> نسخ
+      </Button>
+      <Button asChild className="h-14 text-xl font-bold">
+        <a
+          href={`https://wa.me/?text=${encodeURIComponent(message)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="شارك الكود في واتساب"
+        >
+          <MessageCircle className="h-6 w-6" /> واتساب
+        </a>
+      </Button>
     </div>
   )
 }
@@ -657,13 +813,13 @@ function NewShiftForm({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground space-y-1">
+      <div className="rounded-xl border border-border bg-card p-4 text-base text-muted-foreground space-y-1">
         <p>الصق قائمة العمال — سطر لكل عامل:</p>
         <p dir="ltr" className="font-mono">
           اسم - لقب - فريق - رقم التلفون
         </p>
         <p>
-          الفريق يكون: دوام، قطر، ردخ، طباخ. اللقب ورقم التلفون اختياريين —
+          الفريق يكون: دوام، قطر، ردخ، طباخ، تفجير. اللقب ورقم التلفون اختياريين —
           العامل الما في القائمة بيضيف نفسه بكود الوردية.
         </p>
       </div>
@@ -676,18 +832,18 @@ function NewShiftForm({
         className="text-lg"
       />
       {lineErrors.map((e) => (
-        <p key={e} className="text-sm text-destructive">
+        <p key={e} className="text-base text-destructive">
           {e}
         </p>
       ))}
       {warnings.map((w) => (
-        <p key={w} className="text-sm text-destructive font-bold">
+        <p key={w} className="text-base text-destructive font-bold">
           تنبيه: {w}
         </p>
       ))}
       {parsed.length > 0 && (
         <div className="space-y-2">
-          <p className="text-sm font-bold text-muted-foreground">
+          <p className="text-base font-bold text-muted-foreground">
             {parsed.length} عامل — راجع قبل ما تثبت:
           </p>
           {parsed.map((w, i) => (
@@ -765,7 +921,7 @@ function ArchiveList({
                 {s.status === 'active' ? 'نشطة' : 'انتهت'}
               </Badge>
             </div>
-            <p className="text-sm text-muted-foreground mt-1">
+            <p className="text-base text-muted-foreground mt-1">
               {s.status === 'ended'
                 ? s.outcome === 'nothing'
                   ? 'ظوطت — ما جابت حاجة'
@@ -781,7 +937,7 @@ function ArchiveList({
             <div className="border-t border-border px-4 py-4 space-y-3">
               <p className="font-bold text-primary">حسابات الشركاء</p>
               {stakeholders.length === 0 && (
-                <p className="text-sm text-muted-foreground">
+                <p className="text-base text-muted-foreground">
                   ما فيه شركاء مسجلين — أنشئ أكوادهم من تبويب «الأكواد»
                 </p>
               )}
@@ -792,7 +948,7 @@ function ArchiveList({
                 const key = `${s.id}-${st.id}`
                 return (
                   <div key={st.id} className="space-y-2">
-                    <p className="text-sm font-bold">
+                    <p className="text-base font-bold">
                       {STAKEHOLDER_LABELS[st.type]}
                       {st.label ? ` — ${st.label}` : ''}
                       {existing && (
@@ -816,11 +972,11 @@ function ArchiveList({
                         onChange={(e) =>
                           setAmounts({ ...amounts, [key]: e.target.value })
                         }
-                        className="h-12"
+                        className="h-14 text-xl"
                       />
                       <Button
                         variant="secondary"
-                        className="h-12 shrink-0 font-bold"
+                        className="h-14 px-5 shrink-0 text-lg font-bold"
                         onClick={async () => {
                           const amount = Number(amounts[key])
                           if (
@@ -855,7 +1011,7 @@ function ArchiveList({
                       </Button>
                       <Button
                         variant="ghost"
-                        className="h-12 shrink-0"
+                        className="h-14 px-4 shrink-0 text-lg"
                         onClick={async () => {
                           try {
                             await api('/api/foreman', {

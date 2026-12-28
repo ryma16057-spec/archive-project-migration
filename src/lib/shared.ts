@@ -12,6 +12,7 @@ export const WORKER_TEAMS = [
   { id: 'qatr', label: 'قطر' },
   { id: 'radakh', label: 'ردخ' },
   { id: 'tabbakh', label: 'طباخ' },
+  { id: 'tafjeer', label: 'تفجير' },
 ] as const
 export type TeamId = (typeof WORKER_TEAMS)[number]['id']
 
@@ -59,6 +60,10 @@ const TEAM_KEYWORDS: Record<string, TeamId> = {
   طباخ: 'tabbakh',
   الطباخ: 'tabbakh',
   طباخين: 'tabbakh',
+  تفجير: 'tafjeer',
+  التفجير: 'tafjeer',
+  مفجر: 'tafjeer',
+  مفجرين: 'tafjeer',
 }
 
 function normalize(s: string): string {
@@ -98,7 +103,7 @@ export function parseWorkerLine(raw: string): ParsedWorker | { error: string } {
       rest.push(normalize(part))
     }
   }
-  if (!team) return { error: 'ما تعرفنا على الفريق (دوام، قطر، ردخ، طباخ)' }
+  if (!team) return { error: 'ما تعرفنا على الفريق (دوام، قطر، ردخ، طباخ، تفجير)' }
   if (rest.length === 0) return { error: 'الاسم ناقص' }
   const name = rest[0]
   const nickname = rest.length > 1 ? rest.slice(1).join(' ') : null
@@ -143,4 +148,29 @@ export function formatAmount(
   const n = Number(amount)
   if (Number.isNaN(n)) return String(amount)
   return n.toLocaleString('ar-EG')
+}
+
+/** Title of the notice the foreman gets when a worker joins his shift. */
+export const JOIN_NOTICE_TITLE = 'عامل جديد دخل الوردية'
+
+/** What the join notice says: the worker's name and category. */
+export function joinNoticeBody(w: {
+  name: string
+  nickname?: string | null
+  team: string
+}): string {
+  return `${displayName(w)} — ${TEAM_LABELS[w.team] ?? w.team}`
+}
+
+/** Workers-list search: matches part of the name, nickname or phone number. */
+export function workerMatches(
+  w: { name: string; nickname?: string | null; phone?: string | null },
+  query: string,
+): boolean {
+  const q = normalize(query)
+  if (!q) return true
+  if (normalize(`${w.name} ${w.nickname ?? ''}`).includes(q)) return true
+  const digits = q.replace(/\D/g, '').replace(/^(249|0+)/, '')
+  if (!digits) return false
+  return (w.phone ?? '').replace(/\D/g, '').includes(digits)
 }

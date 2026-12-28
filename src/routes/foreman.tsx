@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, createFileRoute } from '@tanstack/react-router'
 import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { api, enablePush, saveSession } from '@/lib/client'
+import { PasswordInput } from '@/components/password-input'
+import { api, enablePush, loadSession, saveSession } from '@/lib/client'
 import { FOREMAN_MIN_PASSWORD } from '@/lib/credentials'
 
 export const Route = createFileRoute('/foreman')({
@@ -33,6 +34,11 @@ function ForemanEntry() {
   const [phone, setPhone] = useState('')
   const [pin, setPin] = useState('')
   const [busy, setBusy] = useState(false)
+
+  // Already signed in on this phone: go straight to the dashboard.
+  useEffect(() => {
+    if (loadSession()?.role === 'foreman') navigate({ to: '/foreman-app' })
+  }, [navigate])
 
   async function submit() {
     if (phone.trim().length < 9) {
@@ -89,8 +95,7 @@ function ForemanEntry() {
           dir="ltr"
           onKeyDown={(e) => e.key === 'Enter' && submit()}
         />
-        <Input
-          type="password"
+        <PasswordInput
           autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
           aria-label="كلمة السر"
           placeholder={
@@ -119,13 +124,13 @@ function ForemanEntry() {
         <button
           type="button"
           onClick={() => setMode(mode === 'login' ? 'register' : 'login')}
-          className="block w-full text-center text-primary hover:underline"
+          className="block w-full py-3 text-lg font-bold text-center text-primary hover:underline"
         >
           {mode === 'login' ? 'أول مرة؟ سجّل حساب جديد' : 'عندي حساب — دخول'}
         </button>
         <Link
           to="/"
-          className="block text-center text-muted-foreground hover:text-primary"
+          className="block py-3 text-lg text-center text-muted-foreground hover:text-primary"
         >
           رجوع
         </Link>

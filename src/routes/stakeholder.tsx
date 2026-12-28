@@ -144,7 +144,7 @@ function StakeholderLogin({
         <button
           type="button"
           onClick={onBack}
-          className="block w-full text-center text-muted-foreground hover:text-primary"
+          className="block w-full py-3 text-lg text-center text-muted-foreground hover:text-primary"
         >
           رجوع
         </button>
@@ -240,7 +240,7 @@ function StakeholderMain({ onLoggedOut }: { onLoggedOut: () => void }) {
       </header>
 
       <div className="rounded-2xl border border-primary/40 bg-primary/10 p-5 text-center">
-        <p className="text-sm text-muted-foreground">مجموع حساباتك</p>
+        <p className="text-base text-muted-foreground">مجموع حساباتك</p>
         <p className="text-4xl font-black text-primary">
           {formatAmount(total)}
           <span className="text-lg"> قروش</span>
@@ -279,7 +279,7 @@ function StakeholderMain({ onLoggedOut }: { onLoggedOut: () => void }) {
                   </span>
                 )}
               </p>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-base text-muted-foreground">
                 {formatDate(p.paidAt ?? p.shiftCreatedAt)}
               </p>
             </div>
@@ -296,8 +296,8 @@ function StakeholderMain({ onLoggedOut }: { onLoggedOut: () => void }) {
               className="rounded-xl border border-border bg-card px-4 py-3"
             >
               <p className="font-bold">{n.title}</p>
-              <p className="text-sm text-muted-foreground">{n.body}</p>
-              <p className="text-xs text-muted-foreground/70">
+              <p className="text-base text-muted-foreground">{n.body}</p>
+              <p className="text-sm text-muted-foreground/70">
                 {formatDate(n.createdAt)}
               </p>
             </div>

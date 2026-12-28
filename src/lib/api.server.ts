@@ -30,7 +30,15 @@ import {
   type AuthBody,
 } from "./credentials";
 import { getVapidKeys, notify, type NotifyTarget } from "./push.server";
-import { STAGES, STAGE_LABELS, STAKEHOLDER_LABELS, WORKER_TEAMS, nextStage } from "./shared";
+import {
+  JOIN_NOTICE_TITLE,
+  STAGES,
+  STAGE_LABELS,
+  STAKEHOLDER_LABELS,
+  WORKER_TEAMS,
+  joinNoticeBody,
+  nextStage,
+} from "./shared";
 
 const db = supabaseAdmin;
 const WRONG_LOGIN = "رقم التلفون أو كلمة السر غلط";
@@ -166,6 +174,9 @@ async function authHandle(body: AuthBody, request: Request): Promise<Response> {
     list.find((w) => w.account_id === accountId) ??
     list.find((w) => !w.account_id && w.phone && normalizePhone(w.phone) === phone);
 
+  // First time this person enters the shift: the foreman gets a notice.
+  const firstJoin = !worker || !worker.account_id;
+
   if (!worker) {
     // Not on the foreman's list: the worker adds themselves with a name and team.
     if (!body.name || !body.team) {
@@ -202,6 +213,23 @@ async function authHandle(body: AuthBody, request: Request): Promise<Response> {
       .update({ account_id: accountId, device_id: body.deviceId ?? worker.device_id })
       .eq("id", worker.id),
   );
+
+  if (firstJoin && shift.status === "active") {
+    try {
+      await notify([
+        {
+          role: "foreman",
+          ...ownerOf(shift),
+          shiftId: shift.id,
+          title: JOIN_NOTICE_TITLE,
+          body: joinNoticeBody(worker),
+        },
+      ]);
+    } catch (err) {
+      // The worker is in; a failed notice must not block the sign-in.
+      console.error("join notice failed", err instanceof Error ? err.message : err);
+    }
+  }
 
   const cookie = await createSession({
     role: "worker",

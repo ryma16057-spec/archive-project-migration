@@ -138,3 +138,27 @@ export function formatDate(value: string | Date | null | undefined): string {
     d.toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' })
   )
 }
+
+/** Copy text; falls back to a hidden field where the clipboard API is blocked. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    // fall through
+  }
+  try {
+    const area = document.createElement('textarea')
+    area.value = text
+    area.setAttribute('readonly', '')
+    area.style.position = 'fixed'
+    area.style.opacity = '0'
+    document.body.appendChild(area)
+    area.select()
+    const ok = document.execCommand('copy')
+    area.remove()
+    return ok
+  } catch {
+    return false
+  }
+}

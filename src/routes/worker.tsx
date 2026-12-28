@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/password-input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   api,
@@ -238,7 +239,7 @@ function WorkerJoin({ onJoined }: { onJoined: () => void }) {
           <button
             type="button"
             onClick={() => setNewShiftCode(null)}
-            className="block w-full text-center text-muted-foreground hover:text-primary"
+            className="block w-full py-3 text-lg text-center text-muted-foreground hover:text-primary"
           >
             رجوع
           </button>
@@ -280,8 +281,7 @@ function WorkerJoin({ onJoined }: { onJoined: () => void }) {
           dir="ltr"
           onKeyDown={(e) => e.key === 'Enter' && submit()}
         />
-        <Input
-          type="password"
+        <PasswordInput
           autoComplete="current-password"
           aria-label="كلمة السر"
           placeholder="كلمة السر (8 خانات على الأقل)"
@@ -300,7 +300,7 @@ function WorkerJoin({ onJoined }: { onJoined: () => void }) {
         <button
           type="button"
           onClick={() => navigate({ to: '/' })}
-          className="block w-full text-center text-muted-foreground hover:text-primary"
+          className="block w-full py-3 text-lg text-center text-muted-foreground hover:text-primary"
         >
           رجوع
         </button>
@@ -421,14 +421,14 @@ function WorkerMain({ onLoggedOut }: { onLoggedOut: () => void }) {
         </div>
         <Button
           variant="ghost"
-          size="sm"
+          className="h-12 px-4 text-base"
           onClick={() => {
             clearSession()
             onLoggedOut()
             navigate({ to: '/' })
           }}
         >
-          <LogOut className="ml-1 h-4 w-4" /> خروج
+          <LogOut className="ml-1 h-5 w-5" /> خروج
         </Button>
       </header>
 
@@ -444,7 +444,7 @@ function WorkerMain({ onLoggedOut }: { onLoggedOut: () => void }) {
 
         <TabsContent value="shift" className="space-y-5 pt-4">
           <div className="rounded-2xl border border-primary/40 bg-card p-5 text-center space-y-1">
-            <p className="text-sm text-muted-foreground">وردية رقم</p>
+            <p className="text-base text-muted-foreground">وردية رقم</p>
             <p
               className="text-4xl font-black tracking-[0.3em] text-primary"
               dir="ltr"
@@ -549,8 +549,8 @@ function WorkerMain({ onLoggedOut }: { onLoggedOut: () => void }) {
                   className="rounded-xl border border-border bg-card px-4 py-3"
                 >
                   <p className="font-bold">{n.title}</p>
-                  <p className="text-sm text-muted-foreground">{n.body}</p>
-                  <p className="text-xs text-muted-foreground/70">
+                  <p className="text-base text-muted-foreground">{n.body}</p>
+                  <p className="text-sm text-muted-foreground/70">
                     {formatDate(n.createdAt)}
                   </p>
                 </div>
@@ -611,7 +611,7 @@ function WorkerArchive({ token }: { token: string | null }) {
                 ? 'ظوطت — ما جابت حاجة'
                 : `نصيبك: ${formatAmount(s.amount ?? '')} قروش`}
           </p>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-base text-muted-foreground">
             فريقك: {TEAM_LABELS[s.myTeam] ?? s.myTeam}
             {s.myBurns > 0 ? ` · ${s.myBurns} حرقة` : ' · بدون حرقات'}
             {' · '}

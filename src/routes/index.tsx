@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
+import { loadSession } from '@/lib/client'
 
 type InstallPromptEvent = Event & { prompt: () => Promise<void> }
 
@@ -43,6 +44,7 @@ const ROLES = [
 ] as const
 
 function Home() {
+  const navigate = useNavigate()
   const [installEvent, setInstallEvent] = useState<InstallPromptEvent | null>(
     null,
   )
@@ -52,9 +54,13 @@ function Home() {
       e.preventDefault()
       setInstallEvent(e as InstallPromptEvent)
     }
+    // Remembered sign-in: a foreman or worker reopening the app lands on his screen.
+    const session = loadSession()
+    if (session?.role === 'foreman') navigate({ to: '/foreman-app' })
+    else if (session?.role === 'worker') navigate({ to: '/worker' })
     window.addEventListener('beforeinstallprompt', handler)
     return () => window.removeEventListener('beforeinstallprompt', handler)
-  }, [])
+  }, [navigate])
 
   return (
     <div className="min-h-dvh flex flex-col items-center justify-center px-4 py-10 gap-8">
@@ -82,7 +88,7 @@ function Home() {
             <span className="block text-2xl font-bold text-primary">
               {role.label}
             </span>
-            <span className="block text-sm text-muted-foreground mt-1">
+            <span className="block text-base text-muted-foreground mt-1">
               {role.hint}
             </span>
           </Link>
@@ -105,7 +111,7 @@ function Home() {
         )}
       </main>
 
-      <p className="text-xs text-muted-foreground text-center max-w-xs">
+      <p className="text-sm text-muted-foreground text-center max-w-xs">
         التنبيهات توصلك فورية حتى والتطبيق مقفول — فعّلها أول ما تسجل دخولك
       </p>
     </div>
