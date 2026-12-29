@@ -1,4 +1,5 @@
-export type Role = 'foreman' | 'worker' | 'stakeholder'
+// 'partner' signs in by phone; 'stakeholder' is the older sign-in by a generated code.
+export type Role = 'foreman' | 'worker' | 'stakeholder' | 'partner'
 
 // The real session lives in an httpOnly cookie the browser sends by itself.
 // `token` is only a marker kept so the screens know which role is signed in.

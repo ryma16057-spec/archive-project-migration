@@ -147,7 +147,8 @@ export async function getSetting(key: string): Promise<string | null> {
 
 export type SessionRow = {
   id: number;
-  role: "foreman" | "worker" | "stakeholder";
+  // "partner" signs in by phone; "stakeholder" is the older sign-in by a generated code.
+  role: "foreman" | "worker" | "stakeholder" | "partner";
   accountId: number | null;
   workerId: number | null;
   stakeholderId: number | null;
@@ -183,7 +184,14 @@ export async function getSession(request: Request): Promise<SessionRow | null> {
       .maybeSingle(),
   );
   if (!row) return null;
-  if (row.role !== "foreman" && row.role !== "worker" && row.role !== "stakeholder") return null;
+  if (
+    row.role !== "foreman" &&
+    row.role !== "worker" &&
+    row.role !== "stakeholder" &&
+    row.role !== "partner"
+  ) {
+    return null;
+  }
 
   // A session ends when the person's secret changes or the person is removed.
   if (row.account_id !== null) {

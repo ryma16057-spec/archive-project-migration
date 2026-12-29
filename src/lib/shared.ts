@@ -25,8 +25,8 @@ export const TEAM_LABELS: Record<string, string> = Object.fromEntries(
 
 export const STAKEHOLDER_TYPES = [
   { id: 'investor', label: 'مستثمر' },
-  { id: 'line', label: 'صاحب خط' },
-  { id: 'lorry', label: 'صاحب لوري' },
+  { id: 'lorry', label: 'صاحب اللوري' },
+  { id: 'line', label: 'صاحب الخط' },
 ] as const
 export type StakeholderType = (typeof STAKEHOLDER_TYPES)[number]['id']
 export const STAKEHOLDER_LABELS: Record<string, string> = Object.fromEntries(
@@ -64,6 +64,9 @@ const TEAM_KEYWORDS: Record<string, TeamId> = {
   التفجير: 'tafjeer',
   مفجر: 'tafjeer',
   مفجرين: 'tafjeer',
+  // The category used to be called ديناميت; it is shown as تفجير everywhere.
+  ديناميت: 'tafjeer',
+  الديناميت: 'tafjeer',
 }
 
 function normalize(s: string): string {
@@ -173,4 +176,16 @@ export function workerMatches(
   const digits = q.replace(/\D/g, '').replace(/^(249|0+)/, '')
   if (!digits) return false
   return (w.phone ?? '').replace(/\D/g, '').includes(digits)
+}
+
+/** Shown when a phone that is already in a shift tries to join it again. */
+export const ALREADY_IN_SHIFT =
+  'إنت مسجل في الوردية دي من قبل برقمك ده — افتحها من «وردياتي»'
+
+/** Partner's foremen-list search: matches part of the foreman's name or phone. */
+export function foremanMatches(
+  f: { foremanName: string | null; foremanPhone: string },
+  query: string,
+): boolean {
+  return workerMatches({ name: f.foremanName ?? '', phone: f.foremanPhone }, query)
 }

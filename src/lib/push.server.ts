@@ -120,10 +120,37 @@ export async function notify(all: NotifyTarget[]): Promise<void> {
   );
   const foremanIds = targets.flatMap((t) => (t.role === "foreman" && t.accountId ? [t.accountId] : []));
 
-  const subs: Sub[] = [];
+  // A worker or partner has one account across many shifts or foremen: push goes to the account's devices.
+  const workerAccount = new Map<number, number>();
   if (workerIds.length > 0) {
-    subs.push(
-      ...unwrap(
+    const rows = unwrap(
+      await supabaseAdmin.from("workers").select("id, account_id").in("id", workerIds),
+    );
+    for (const r of rows) if (r.account_id) workerAccount.set(r.id, r.account_id);
+  }
+  const partnerAccount = new Map<number, number>();
+  if (stakeholderIds.length > 0) {
+    const rows = unwrap(
+      await supabaseAdmin.from("stakeholders").select("id, account_id").in("id", stakeholderIds),
+    );
+    for (const r of rows) if (r.account_id) partnerAccount.set(r.id, r.account_id);
+  }
+  const accountIds = [
+    ...new Set([...foremanIds, ...workerAccount.values(), ...partnerAccount.values()]),
+  ];
+
+  const found = new Map<number, Sub>();
+  const collect = (rows: Sub[]) => {
+    for (const r of rows) found.set(r.id, r);
+  };
+  if (accountIds.length > 0) {
+    collect(
+      unwrap(await supabaseAdmin.from("push_subs").select(SUB_COLUMNS).in("account_id", accountIds)),
+    );
+  }
+  if (workerIds.length > 0) {
+    collect(
+      unwrap(
         await supabaseAdmin
           .from("push_subs")
           .select(SUB_COLUMNS)
@@ -133,8 +160,8 @@ export async function notify(all: NotifyTarget[]): Promise<void> {
     );
   }
   if (stakeholderIds.length > 0) {
-    subs.push(
-      ...unwrap(
+    collect(
+      unwrap(
         await supabaseAdmin
           .from("push_subs")
           .select(SUB_COLUMNS)
@@ -143,28 +170,26 @@ export async function notify(all: NotifyTarget[]): Promise<void> {
       ),
     );
   }
-  if (foremanIds.length > 0) {
-    subs.push(
-      ...unwrap(
-        await supabaseAdmin
-          .from("push_subs")
-          .select(SUB_COLUMNS)
-          .eq("role", "foreman")
-          .in("account_id", foremanIds),
-      ),
-    );
-  }
+  const subs = [...found.values()];
   if (subs.length === 0) return;
 
   const jobs: { sub: Sub; title: string; body: string }[] = [];
   for (const t of targets) {
     for (const sub of subs) {
-      const match =
-        t.role === "foreman"
-          ? sub.role === "foreman" && sub.account_id === t.accountId
-          : t.role === "worker"
-            ? sub.role === "worker" && sub.worker_id === t.workerId
-            : sub.role === "stakeholder" && sub.stakeholder_id === t.stakeholderId;
+      let match = false;
+      if (t.role === "foreman") {
+        match = sub.role === "foreman" && sub.account_id === t.accountId;
+      } else if (t.role === "worker" && t.workerId) {
+        const account = workerAccount.get(t.workerId);
+        match =
+          sub.role === "worker" &&
+          (sub.worker_id === t.workerId || (account !== undefined && sub.account_id === account));
+      } else if (t.role === "stakeholder" && t.stakeholderId) {
+        const account = partnerAccount.get(t.stakeholderId);
+        match =
+          (sub.role === "stakeholder" && sub.stakeholder_id === t.stakeholderId) ||
+          (sub.role === "partner" && account !== undefined && sub.account_id === account);
+      }
       if (match) jobs.push({ sub, title: t.title, body: t.body });
     }
   }

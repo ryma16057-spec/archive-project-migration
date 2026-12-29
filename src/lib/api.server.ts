@@ -26,11 +26,15 @@ import {
 } from "./auth.server";
 import {
   WORKER_MIN_PASSWORD,
+  addPartnerSchema,
   authBodySchema,
+  personName,
+  workerBodySchema,
   type AuthBody,
 } from "./credentials";
 import { getVapidKeys, notify, type NotifyTarget } from "./push.server";
 import {
+  ALREADY_IN_SHIFT,
   JOIN_NOTICE_TITLE,
   STAGES,
   STAGE_LABELS,
@@ -104,7 +108,7 @@ async function authHandle(body: AuthBody, request: Request): Promise<Response> {
     const account = unwrap(
       await db
         .from("accounts")
-        .insert({ phone, pin_hash: await hashSecret(body.pin), role: "foreman" })
+        .insert({ phone, name: body.name, pin_hash: await hashSecret(body.pin), role: "foreman" })
         .select("*")
         .single(),
     );
@@ -136,124 +140,107 @@ async function authHandle(body: AuthBody, request: Request): Promise<Response> {
     return json({ token: "cookie", role: "stakeholder" }, 200, { "Set-Cookie": cookie });
   }
 
-  // worker-join: كود الوردية + رقم تلفونك وكلمة سرك. الرقم ما لازم يكون في قائمة رئيس الكلة.
+  // worker-login / partner-login: one account per phone. The first password typed becomes the
+  // person's own. Shifts and foremen are linked to the account, never typed again at sign-in.
+  const role = body.action === "worker-login" ? "worker" : "partner";
   const phone = normalizePhone(body.phone);
   const keys = await takePersonAttempt(phone, address);
   if (!keys) return tooManyAttempts();
 
-  const shift = maybe(await db.from("shifts").select("*").eq("code", body.code).maybeSingle());
-  if (!shift) return json({ error: "ما فيه وردية بهذا الكود" }, 404);
-
   let account = maybe(await db.from("accounts").select("*").eq("phone", phone).maybeSingle());
   if (account) {
-    if (account.role !== "worker") {
+    if (account.role !== role) {
       return json({ error: "الرقم ده مسجل بنوع حساب تاني" }, 403);
     }
     if (!(await verifySecret(body.pin, account.pin_hash))) {
       return json({ error: "كلمة السر غلط" }, 401);
     }
   } else {
-    // First time for this phone: the password typed now becomes the worker's password.
     if (body.pin.length < WORKER_MIN_PASSWORD) {
       return json({ error: `كلمة السر لازم تكون ${WORKER_MIN_PASSWORD} خانات على الأقل` }, 400);
     }
     account = unwrap(
       await db
         .from("accounts")
-        .insert({ phone, pin_hash: await hashSecret(body.pin), role: "worker" })
+        .insert({ phone, pin_hash: await hashSecret(body.pin), role })
         .select("*")
         .single(),
     );
   }
   await releaseAttempts(keys);
-  const accountId = account.id;
 
-  const list = unwrap(await db.from("workers").select("*").eq("shift_id", shift.id));
-  // Already in this shift, or the foreman listed this phone.
-  let worker =
-    list.find((w) => w.account_id === accountId) ??
-    list.find((w) => !w.account_id && w.phone && normalizePhone(w.phone) === phone);
-
-  // First time this person enters the shift: the foreman gets a notice.
-  const firstJoin = !worker || !worker.account_id;
-
-  if (!worker) {
-    // Not on the foreman's list: the worker adds themselves with a name and team.
-    if (!body.name || !body.team) {
-      return json({
-        needsProfile: true,
-        shift: { id: shift.id, code: shift.code, status: shift.status },
-      });
-    }
-    if (shift.status !== "active") {
-      return json({ error: "الوردية دي انتهت — ما تقدر تنضاف ليها" }, 400);
-    }
-    if (list.length >= 200) {
-      return json({ error: "الوردية مليانة — كلم رئيس الكلة" }, 400);
-    }
-    worker = unwrap(
-      await db
-        .from("workers")
-        .insert({
-          shift_id: shift.id,
-          name: body.name,
-          nickname: body.nickname || null,
-          team: body.team,
-          phone,
-          account_id: accountId,
-        })
-        .select("*")
-        .single(),
-    );
-  }
-
-  unwrap(
-    await db
-      .from("workers")
-      .update({ account_id: accountId, device_id: body.deviceId ?? worker.device_id })
-      .eq("id", worker.id),
-  );
-
-  if (firstJoin && shift.status === "active") {
-    try {
-      await notify([
-        {
-          role: "foreman",
-          ...ownerOf(shift),
-          shiftId: shift.id,
-          title: JOIN_NOTICE_TITLE,
-          body: joinNoticeBody(worker),
-        },
-      ]);
-    } catch (err) {
-      // The worker is in; a failed notice must not block the sign-in.
-      console.error("join notice failed", err instanceof Error ? err.message : err);
-    }
-  }
+  if (role === "worker") await linkListedWorkers(account.id, phone);
+  else await linkPartner(account.id, phone);
 
   const cookie = await createSession({
-    role: "worker",
+    role,
     accountId: account.id,
-    workerId: worker.id,
-    shiftId: shift.id,
     sessionVersion: account.session_version,
   });
-  return json(
-    {
-      token: "cookie",
-      role: "worker",
-      shift: {
-        id: shift.id,
-        code: shift.code,
-        status: shift.status,
-        stage: shift.stage,
-        outcome: shift.outcome,
-        amount: shift.amount,
-      },
-      worker: { id: worker.id, name: worker.name, nickname: worker.nickname, team: worker.team },
-    },
-    200,
-    { "Set-Cookie": cookie },
+  return json({ token: "cookie", role }, 200, { "Set-Cookie": cookie });
+}
+
+/** Worker rows a foreman listed by phone become this account's, at most one per shift. */
+async function linkListedWorkers(accountId: number, phone: string): Promise<void> {
+  const listed = unwrap(
+    await db
+      .from("workers")
+      .select("id, shift_id")
+      .eq("phone", phone)
+      .is("account_id", null)
+      .order("id")
+      .limit(200),
+  );
+  if (listed.length === 0) return;
+  const mine = unwrap(
+    await db.from("workers").select("shift_id").eq("account_id", accountId).limit(2000),
+  );
+  const taken = new Set(mine.map((w) => w.shift_id));
+  for (const w of listed) {
+    if (taken.has(w.shift_id)) continue;
+    taken.add(w.shift_id);
+    await db.from("workers").update({ account_id: accountId }).eq("id", w.id).is("account_id", null);
+  }
+}
+
+/** Foremen who added this phone before the partner registered are linked to his account. */
+async function linkPartner(accountId: number, phone: string): Promise<void> {
+  unwrap(
+    await db
+      .from("stakeholders")
+      .update({ account_id: accountId })
+      .eq("phone", phone)
+      .is("account_id", null),
+  );
+}
+
+async function accountPhone(accountId: number): Promise<string | null> {
+  const row = maybe(await db.from("accounts").select("phone").eq("id", accountId).maybeSingle());
+  return row?.phone ?? null;
+}
+
+/** Name and phone of each foreman account, for lists shown to workers and partners. */
+async function foremanInfo(
+  ids: (number | null)[],
+): Promise<Map<number, { name: string | null; phone: string }>> {
+  const unique = [...new Set(ids.filter((id): id is number => id !== null))];
+  const out = new Map<number, { name: string | null; phone: string }>();
+  if (unique.length === 0) return out;
+  const rows = unwrap(await db.from("accounts").select("id, name, phone").in("id", unique));
+  for (const r of rows) out.set(r.id, { name: r.name, phone: r.phone });
+  return out;
+}
+
+/** The signed-in worker's own row in one shift, or null when he is not in it. */
+async function myWorkerRow(session: SessionRow, shiftId: number) {
+  if (session.role !== "worker" || !session.accountId) return null;
+  return maybe(
+    await db
+      .from("workers")
+      .select("*")
+      .eq("account_id", session.accountId)
+      .eq("shift_id", shiftId)
+      .maybeSingle(),
   );
 }
 
@@ -321,14 +308,18 @@ async function stakeholderPayouts(stakeholderId: number) {
   });
 }
 
-async function stateHandle(session: SessionRow): Promise<Response> {
+async function stateHandle(session: SessionRow, params: URLSearchParams): Promise<Response> {
   if (session.role === "foreman" && session.accountId) {
     const stakeholderRows = unwrap(
       await db
         .from("stakeholders")
-        .select("id, type, label")
+        .select("id, type, label, phone, account_id")
         .eq("foreman_account_id", session.accountId)
-        .order("id", { ascending: false }),
+        .order("id", { ascending: false })
+        .limit(1000),
+    );
+    const meRow = maybe(
+      await db.from("accounts").select("name, phone").eq("id", session.accountId).maybeSingle(),
     );
     const active = maybe(
       await db
@@ -363,16 +354,74 @@ async function stateHandle(session: SessionRow): Promise<Response> {
     }
     return json({
       role: "foreman",
+      me: { name: meRow?.name ?? null, phone: meRow?.phone ?? "" },
       activeShift,
-      stakeholders: stakeholderRows,
+      stakeholders: stakeholderRows.map((s) => ({
+        id: s.id,
+        type: s.type,
+        label: s.label,
+        phone: s.phone,
+        registered: s.account_id !== null,
+      })),
       notifications: await latestNotifications("foreman", undefined, undefined, session.accountId),
     });
   }
 
-  if (session.role === "worker" && session.workerId && session.shiftId) {
-    const me = maybe(await db.from("workers").select("*").eq("id", session.workerId).maybeSingle());
-    if (!me) return unauthorized();
-    const shift = maybe(await db.from("shifts").select("*").eq("id", session.shiftId).maybeSingle());
+  if (session.role === "worker" && session.accountId) {
+    const shiftParam = Number(params.get("shift"));
+    if (!Number.isInteger(shiftParam) || shiftParam <= 0) {
+      // «وردياتي»: every shift this account is in, and nobody else's.
+      const phone = await accountPhone(session.accountId);
+      if (phone) await linkListedWorkers(session.accountId, phone);
+      const rows = unwrap(
+        await db
+          .from("workers")
+          .select("id, shift_id, name, nickname, team")
+          .eq("account_id", session.accountId)
+          .order("id", { ascending: false })
+          .limit(500),
+      );
+      const shiftIds = rows.map((r) => r.shift_id);
+      const shiftRows = shiftIds.length
+        ? unwrap(
+            await db
+              .from("shifts")
+              .select("id, code, status, stage, outcome, amount, created_at, ended_at, foreman_account_id")
+              .in("id", shiftIds),
+          )
+        : [];
+      const foremen = await foremanInfo(shiftRows.map((s) => s.foreman_account_id));
+      return json({
+        role: "worker",
+        view: "list",
+        phone,
+        shifts: rows.flatMap((r) => {
+          const s = shiftRows.find((row) => row.id === r.shift_id);
+          if (!s) return [];
+          const foreman = s.foreman_account_id ? foremen.get(s.foreman_account_id) : undefined;
+          return [
+            {
+              shiftId: s.id,
+              code: s.code,
+              status: s.status,
+              stage: s.stage,
+              outcome: s.outcome,
+              amount: s.amount,
+              createdAt: s.created_at,
+              endedAt: s.ended_at,
+              foremanName: foreman?.name ?? null,
+              myName: r.name,
+              myNickname: r.nickname,
+              team: r.team,
+            },
+          ];
+        }),
+      });
+    }
+
+    const me = await myWorkerRow(session, shiftParam);
+    if (!me) return json({ error: "إنت ما مسجل في الوردية دي" }, 404);
+    const shift = maybe(await db.from("shifts").select("*").eq("id", me.shift_id).maybeSingle());
     if (!shift) return json({ error: "الوردية ما موجودة" }, 404);
     const all = unwrap(
       await db.from("workers").select("id, name, nickname, team").eq("shift_id", shift.id),
@@ -380,9 +429,13 @@ async function stateHandle(session: SessionRow): Promise<Response> {
     const myBurns = unwrap(
       await db.from("absences").select("stage").eq("worker_id", me.id).eq("shift_id", shift.id),
     );
+    const foremen = await foremanInfo([shift.foreman_account_id]);
     return json({
       role: "worker",
       me: { id: me.id, name: me.name, nickname: me.nickname, phone: me.phone, team: me.team },
+      foremanName: shift.foreman_account_id
+        ? (foremen.get(shift.foreman_account_id)?.name ?? null)
+        : null,
       shift: {
         id: shift.id,
         code: shift.code,
@@ -395,6 +448,62 @@ async function stateHandle(session: SessionRow): Promise<Response> {
       workers: all,
       myAbsences: myBurns.map((a) => a.stage),
       notifications: await latestNotifications("worker", me.id),
+    });
+  }
+
+  if (session.role === "partner" && session.accountId) {
+    const linkParam = Number(params.get("partner"));
+    if (!Number.isInteger(linkParam) || linkParam <= 0) {
+      // Every foreman linked to this partner's account, and nobody else's.
+      const phone = await accountPhone(session.accountId);
+      if (phone) await linkPartner(session.accountId, phone);
+      const links = unwrap(
+        await db
+          .from("stakeholders")
+          .select("id, type, label, foreman_account_id")
+          .eq("account_id", session.accountId)
+          .order("id", { ascending: false })
+          .limit(1000),
+      );
+      const foremen = await foremanInfo(links.map((l) => l.foreman_account_id));
+      return json({
+        role: "partner",
+        view: "list",
+        phone,
+        links: links.flatMap((l) => {
+          const foreman = l.foreman_account_id ? foremen.get(l.foreman_account_id) : undefined;
+          if (!foreman) return [];
+          return [
+            {
+              id: l.id,
+              type: l.type,
+              label: l.label,
+              foremanName: foreman.name,
+              foremanPhone: foreman.phone,
+            },
+          ];
+        }),
+      });
+    }
+
+    const st = maybe(
+      await db
+        .from("stakeholders")
+        .select("id, type, label, account_id, foreman_account_id")
+        .eq("id", linkParam)
+        .maybeSingle(),
+    );
+    if (!st || st.account_id !== session.accountId) {
+      return json({ error: "رئيس الكلة ده ما مربوط بحسابك" }, 404);
+    }
+    const foremen = await foremanInfo([st.foreman_account_id]);
+    const foreman = st.foreman_account_id ? foremen.get(st.foreman_account_id) : undefined;
+    return json({
+      role: "stakeholder",
+      me: { id: st.id, type: st.type, label: st.label },
+      foreman: foreman ? { name: foreman.name, phone: foreman.phone } : null,
+      payouts: await stakeholderPayouts(st.id),
+      notifications: await latestNotifications("stakeholder", undefined, st.id),
     });
   }
 
@@ -422,7 +531,7 @@ export async function handleState(request: Request): Promise<Response> {
   try {
     const session = await getSession(request);
     if (!session) return unauthorized();
-    return await stateHandle(session);
+    return await stateHandle(session, new URL(request.url).searchParams);
   } catch (err) {
     return serverError("state error", err);
   }
@@ -466,6 +575,8 @@ const foremanBodySchema = z.discriminatedUnion("action", [
     type: z.enum(["investor", "line", "lorry"]),
     label: z.string().trim().max(60).optional(),
   }),
+  addPartnerSchema,
+  z.object({ action: z.literal("set-name"), name: personName }),
 ]);
 
 async function uniqueShiftCode(): Promise<string> {
@@ -563,15 +674,12 @@ async function foremanHandle(
   }
 
   if (body.action === "complete-stage") {
-    if (session.role === "worker" && session.shiftId !== body.shiftId) return unauthorized();
     const shift = await loadShift(body.shiftId);
     if (!shift || shift.status !== "active" || !isMine(shift, session)) {
       return json({ error: "الوردية ما نشطة" }, 400);
     }
     if (session.role === "worker") {
-      const me = session.workerId
-        ? maybe(await db.from("workers").select("team").eq("id", session.workerId).maybeSingle())
-        : null;
+      const me = await myWorkerRow(session, shift.id);
       const allowed =
         me && (shift.stage === "taabah" || shift.stage === "raf" || me.team === shift.stage);
       if (!allowed) return unauthorized();
@@ -711,6 +819,60 @@ async function foremanHandle(
     return json({ ok: true });
   }
 
+  if (body.action === "set-name") {
+    if (!session.accountId) return unauthorized();
+    unwrap(await db.from("accounts").update({ name: body.name }).eq("id", session.accountId));
+    return json({ ok: true });
+  }
+
+  if (body.action === "add-partner") {
+    // By phone, before or after the partner registers: the link shows in his account by itself.
+    if (!session.accountId) return unauthorized();
+    const phone = normalizePhone(body.phone);
+    const dup = "الرقم ده مضاف عندك من قبل";
+    const existing = maybe(
+      await db
+        .from("stakeholders")
+        .select("id")
+        .eq("foreman_account_id", session.accountId)
+        .eq("phone", phone)
+        .maybeSingle(),
+    );
+    if (existing) return json({ error: dup }, 409);
+    const account = maybe(
+      await db.from("accounts").select("id, role").eq("phone", phone).maybeSingle(),
+    );
+    if (account && account.role !== "partner") {
+      return json({ error: "الرقم ده مسجل كعامل أو رئيس كلة — اطلب منه رقم تاني" }, 409);
+    }
+    const inserted = await db
+      .from("stakeholders")
+      .insert({
+        type: body.type,
+        label: body.name,
+        phone,
+        account_id: account ? account.id : null,
+        // No generated code for a phone-based partner: a value no code can ever hash to.
+        code_hash: `phone:${crypto.randomUUID()}`,
+        foreman_account_id: session.accountId,
+      })
+      .select("id, type, label")
+      .single();
+    if (inserted.error?.code === "23505") return json({ error: dup }, 409);
+    const st = unwrap(inserted);
+    const foremen = await foremanInfo([session.accountId]);
+    const me = foremen.get(session.accountId);
+    await notify([
+      {
+        role: "stakeholder",
+        stakeholderId: st.id,
+        title: "رئيس كلة ضافك",
+        body: `${me?.name ?? me?.phone ?? "رئيس كلة"} ضافك كـ${STAKEHOLDER_LABELS[st.type] ?? st.type}`,
+      },
+    ]);
+    return json({ id: st.id, type: st.type, label: st.label, registered: account !== null });
+  }
+
   // add-stakeholder: the code is shown once to the foreman and only its keyed hash is stored.
   const code = await uniqueStakeholderCode();
   const st = unwrap(
@@ -748,22 +910,96 @@ export async function handleForeman(request: Request): Promise<Response> {
 
 // -------------------------------------------------------------- /api/worker
 
-const workerBodySchema = z.object({ action: z.literal("qrnt") });
+async function joinShift(
+  body: Extract<z.infer<typeof workerBodySchema>, { action: "join-shift" }>,
+  accountId: number,
+  address: string,
+): Promise<Response> {
+  // Guessing shift codes is limited per account.
+  const keys = await takePersonAttempt(`join:${accountId}`, address);
+  if (!keys) return tooManyAttempts();
+  const shift = maybe(await db.from("shifts").select("*").eq("code", body.code).maybeSingle());
+  if (!shift) return json({ error: "ما فيه وردية بهذا الكود" }, 404);
+  await releaseAttempts(keys);
+
+  const already = json({ error: ALREADY_IN_SHIFT }, 409);
+  const list = unwrap(await db.from("workers").select("*").eq("shift_id", shift.id));
+  if (list.some((w) => w.account_id === accountId)) return already;
+
+  const phone = await accountPhone(accountId);
+  if (!phone) return unauthorized();
+  // The foreman listed this phone: the worker takes that listed place.
+  let worker = list.find((w) => !w.account_id && w.phone && normalizePhone(w.phone) === phone);
+  if (worker) {
+    const claimed = await db
+      .from("workers")
+      .update({ account_id: accountId, device_id: body.deviceId ?? worker.device_id })
+      .eq("id", worker.id)
+      .is("account_id", null);
+    if (claimed.error?.code === "23505") return already;
+    unwrap(claimed);
+  } else {
+    if (!body.name || !body.team) {
+      return json({ needsProfile: true, shift: { id: shift.id, code: shift.code } });
+    }
+    if (shift.status !== "active") {
+      return json({ error: "الوردية دي انتهت — ما تقدر تنضاف ليها" }, 400);
+    }
+    if (list.length >= 200) {
+      return json({ error: "الوردية مليانة — كلم رئيس الكلة" }, 400);
+    }
+    const inserted = await db
+      .from("workers")
+      .insert({
+        shift_id: shift.id,
+        name: body.name,
+        nickname: body.nickname || null,
+        team: body.team,
+        phone,
+        account_id: accountId,
+        device_id: body.deviceId ?? null,
+      })
+      .select("*")
+      .single();
+    // The database allows one place per account in a shift, even for two taps at once.
+    if (inserted.error?.code === "23505") return already;
+    worker = unwrap(inserted);
+  }
+
+  if (shift.status === "active") {
+    try {
+      await notify([
+        {
+          role: "foreman",
+          ...ownerOf(shift),
+          shiftId: shift.id,
+          title: JOIN_NOTICE_TITLE,
+          body: joinNoticeBody(worker),
+        },
+      ]);
+    } catch (err) {
+      // The worker is in; a failed notice must not block joining.
+      console.error("join notice failed", err instanceof Error ? err.message : err);
+    }
+  }
+  return json({ joined: true, shiftId: shift.id });
+}
 
 export async function handleWorker(request: Request): Promise<Response> {
   const raw = await readJson(request);
-  if (raw === undefined || !workerBodySchema.safeParse(raw).success) {
-    return json({ error: "طلب غير صالح" }, 400);
-  }
+  if (raw === undefined) return json({ error: "طلب غير صالح" }, 400);
+  const parsed = workerBodySchema.safeParse(raw);
+  if (!parsed.success) return json({ error: "بيانات ناقصة أو غلط" }, 400);
   try {
     const session = await getSession(request);
-    if (!session || session.role !== "worker" || !session.workerId || !session.shiftId) {
-      return unauthorized();
+    if (!session || session.role !== "worker" || !session.accountId) return unauthorized();
+    const body = parsed.data;
+    if (body.action === "join-shift") {
+      return await joinShift(body, session.accountId, clientAddress(request));
     }
-    const shiftId = session.shiftId;
-    const me = maybe(
-      await db.from("workers").select("id, name, nickname").eq("id", session.workerId).maybeSingle(),
-    );
+
+    const shiftId = body.shiftId;
+    const me = await myWorkerRow(session, shiftId);
     if (!me) return unauthorized();
     const others = unwrap(await db.from("workers").select("id").eq("shift_id", shiftId));
     const targets = others
@@ -814,9 +1050,10 @@ export async function handlePushSubscribe(request: Request): Promise<Response> {
           auth: parsed.data.keys.auth,
           role: session.role,
           account_id: session.accountId,
-          worker_id: session.workerId,
+          // Workers and partners are reached through their account, across all their shifts.
+          worker_id: null,
           stakeholder_id: session.stakeholderId,
-          shift_id: session.shiftId,
+          shift_id: null,
         },
         { onConflict: "endpoint" },
       ),
@@ -898,14 +1135,11 @@ export async function handleArchive(request: Request): Promise<Response> {
       });
     }
 
-    if (session.role === "worker" && session.workerId) {
-      const me = maybe(
-        await db.from("workers").select("*").eq("id", session.workerId).maybeSingle(),
+    if (session.role === "worker" && session.accountId) {
+      // Only the shifts this account is in.
+      const mine = unwrap(
+        await db.from("workers").select("*").eq("account_id", session.accountId).limit(500),
       );
-      if (!me) return unauthorized();
-      const mine = me.device_id
-        ? unwrap(await db.from("workers").select("*").eq("device_id", me.device_id))
-        : [me];
       const shiftIds = [...new Set(mine.map((w) => w.shift_id))];
       const mineIds = mine.map((w) => w.id);
       const shiftRows = shiftIds.length
@@ -928,8 +1162,8 @@ export async function handleArchive(request: Request): Promise<Response> {
             amount: s.amount,
             createdAt: s.created_at,
             endedAt: s.ended_at,
-            myName: myRow ? myRow.name : me.name,
-            myTeam: myRow ? myRow.team : me.team,
+            myName: myRow ? myRow.name : "",
+            myTeam: myRow ? myRow.team : "",
             myBurns: myRow ? myAbsences.filter((a) => a.worker_id === myRow.id).length : 0,
           };
         }),
