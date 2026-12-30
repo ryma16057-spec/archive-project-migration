@@ -33,6 +33,7 @@ function ForemanEntry() {
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [phone, setPhone] = useState('')
   const [pin, setPin] = useState('')
+  const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
 
   // Already signed in on this phone: go straight to the dashboard.
@@ -43,6 +44,10 @@ function ForemanEntry() {
   async function submit() {
     if (phone.trim().length < 9) {
       toast.error('اكتب رقم التلفون صح')
+      return
+    }
+    if (mode === 'register' && name.trim().length < 2) {
+      toast.error('اكتب اسمك')
       return
     }
     if (mode === 'register' && pin.length < FOREMAN_MIN_PASSWORD) {
@@ -58,7 +63,12 @@ function ForemanEntry() {
       const res = await api<{ token: string; role: 'foreman' }>('/api/auth', {
         body:
           mode === 'register'
-            ? { action: 'foreman-register', phone: phone.trim(), pin }
+            ? {
+                action: 'foreman-register',
+                phone: phone.trim(),
+                name: name.trim(),
+                pin,
+              }
             : { action: 'foreman-login', phone: phone.trim(), pin },
       })
       saveSession({ token: res.token, role: 'foreman' })
@@ -83,6 +93,16 @@ function ForemanEntry() {
         </p>
       </div>
       <div className="w-full max-w-sm space-y-4">
+        {mode === 'register' && (
+          <Input
+            aria-label="الاسم"
+            placeholder="اسمك — بيظهر للعمال والشركاء"
+            autoComplete="name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="h-16 text-xl text-center"
+          />
+        )}
         <Input
           type="tel"
           inputMode="tel"

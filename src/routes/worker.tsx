@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, createFileRoute } from '@tanstack/react-router'
-import { Flame, Loader2, LogOut } from 'lucide-react'
+import { ChevronRight, Flame, Loader2, LogOut, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -52,6 +52,7 @@ type WorkerRow = {
 type WorkerState = {
   role: 'worker'
   me: { id: number; name: string; nickname: string | null; team: string }
+  foremanName: string | null
   shift: {
     id: number
     code: string
@@ -84,17 +85,46 @@ type ArchiveShift = {
   myBurns: number
 }
 
+type MyShift = {
+  shiftId: number
+  code: string
+  status: string
+  stage: string
+  outcome: string | null
+  amount: string | null
+  createdAt: string | null
+  endedAt: string | null
+  foremanName: string | null
+  myName: string
+  myNickname: string | null
+  team: string
+}
+
+type ShiftList = {
+  role: 'worker'
+  view: 'list'
+  phone: string | null
+  shifts: MyShift[]
+}
+
 function WorkerPage() {
-  const [phase, setPhase] = useState<'loading' | 'code' | 'main'>('loading')
+  const navigate = useNavigate()
+  const [phase, setPhase] = useState<'loading' | 'login' | 'list'>('loading')
+  const [openShift, setOpenShift] = useState<number | null>(null)
 
   useEffect(() => {
     const session = loadSession()
     if (session && session.role === 'worker') {
       syncPush(session.token)
-      setPhase('main')
+      setPhase('list')
     } else {
-      setPhase('code')
+      setPhase('login')
     }
+  }, [])
+
+  const loggedOut = useCallback(() => {
+    setOpenShift(null)
+    setPhase('login')
   }, [])
 
   if (phase === 'loading') {
@@ -104,32 +134,38 @@ function WorkerPage() {
       </div>
     )
   }
-  if (phase === 'main')
-    return <WorkerMain onLoggedOut={() => setPhase('code')} />
-  return <WorkerJoin onJoined={() => setPhase('main')} />
+  if (phase === 'login')
+    return (
+      <WorkerLogin
+        onDone={() => setPhase('list')}
+        onBack={() => navigate({ to: '/' })}
+      />
+    )
+  if (openShift !== null)
+    return (
+      <WorkerMain
+        key={openShift}
+        shiftId={openShift}
+        onBack={() => setOpenShift(null)}
+        onLoggedOut={loggedOut}
+      />
+    )
+  return <WorkerShifts onOpen={setOpenShift} onLoggedOut={loggedOut} />
 }
 
-function WorkerJoin({ onJoined }: { onJoined: () => void }) {
-  const navigate = useNavigate()
-  const [code, setCode] = useState('')
+/** One account per worker: phone + password. No shift code here. */
+function WorkerLogin({
+  onDone,
+  onBack,
+}: {
+  onDone: () => void
+  onBack: () => void
+}) {
   const [phone, setPhone] = useState('')
   const [pin, setPin] = useState('')
   const [busy, setBusy] = useState(false)
-  // Set when the phone is not on the foreman's list: the worker adds themselves.
-  const [newShiftCode, setNewShiftCode] = useState<string | null>(null)
-  const [name, setName] = useState('')
-  const [nickname, setNickname] = useState('')
-  const [team, setTeam] = useState<string | null>(null)
 
-  async function submit(profile?: {
-    name: string
-    nickname: string
-    team: string
-  }) {
-    if (code.trim().length < 3) {
-      toast.error('ادخل كود الوردية')
-      return
-    }
+  async function submit() {
     if (phone.trim().length < 9) {
       toast.error('اكتب رقم التلفون صح')
       return
@@ -140,35 +176,14 @@ function WorkerJoin({ onJoined }: { onJoined: () => void }) {
     }
     setBusy(true)
     try {
-      const res = await api<
-        | { token: string; needsProfile?: false }
-        | { needsProfile: true; shift: { code: string } }
-      >('/api/auth', {
-        body: {
-          action: 'worker-join',
-          code: code.trim(),
-          phone: phone.trim(),
-          pin,
-          deviceId: getDeviceId(),
-          ...(profile
-            ? {
-                name: profile.name,
-                team: profile.team,
-                ...(profile.nickname ? { nickname: profile.nickname } : {}),
-              }
-            : {}),
-        },
+      const res = await api<{ token: string }>('/api/auth', {
+        body: { action: 'worker-login', phone: phone.trim(), pin },
       })
-      if (res.needsProfile) {
-        setNewShiftCode(res.shift.code)
-        return
-      }
-      setNewShiftCode(null)
       saveSession({ token: res.token, role: 'worker' })
       const push = await enablePush(res.token)
       if (push.ok) toast.success('التنبيهات مفعّلة — توصلك حتى والتطبيق مقفول')
       else if (push.error) toast(push.error)
-      onJoined()
+      onDone()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'صار خطأ')
     } finally {
@@ -176,99 +191,16 @@ function WorkerJoin({ onJoined }: { onJoined: () => void }) {
     }
   }
 
-  if (newShiftCode) {
-    return (
-      <div className="min-h-dvh flex flex-col items-center justify-center px-4 gap-8">
-        <header className="text-center space-y-2">
-          <h1 className="text-3xl font-black text-primary">سجّل نفسك</h1>
-          <p className="text-muted-foreground">
-            رقمك ما في قائمة الوردية{' '}
-            <span dir="ltr" className="font-bold">
-              {newShiftCode}
-            </span>{' '}
-            — اكتب اسمك واختار فريقك
-          </p>
-        </header>
-        <div className="w-full max-w-sm space-y-4">
-          <Input
-            aria-label="الاسم"
-            placeholder="الاسم"
-            autoComplete="name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="h-16 text-2xl text-center"
-          />
-          <Input
-            aria-label="اللقب"
-            placeholder="اللقب (اختياري)"
-            value={nickname}
-            onChange={(e) => setNickname(e.target.value)}
-            className="h-14 text-xl text-center"
-          />
-          <div role="group" aria-label="الفريق" className="grid grid-cols-2 gap-2">
-            {WORKER_TEAMS.map((t) => (
-              <Button
-                key={t.id}
-                type="button"
-                variant={team === t.id ? 'default' : 'secondary'}
-                aria-pressed={team === t.id}
-                className="h-14 text-xl font-bold"
-                onClick={() => setTeam(t.id)}
-              >
-                {t.label}
-              </Button>
-            ))}
-          </div>
-          <Button
-            onClick={() => {
-              if (name.trim().length < 1) {
-                toast.error('اكتب اسمك')
-                return
-              }
-              if (!team) {
-                toast.error('اختار فريقك')
-                return
-              }
-              submit({ name: name.trim(), nickname: nickname.trim(), team })
-            }}
-            disabled={busy}
-            className="w-full h-16 text-2xl font-bold"
-          >
-            {busy ? <Loader2 className="animate-spin" /> : 'ادخل الوردية'}
-          </Button>
-          <button
-            type="button"
-            onClick={() => setNewShiftCode(null)}
-            className="block w-full py-3 text-lg text-center text-muted-foreground hover:text-primary"
-          >
-            رجوع
-          </button>
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div className="min-h-dvh flex flex-col items-center justify-center px-4 gap-8">
       <div className="text-center space-y-2">
         <h1 className="text-4xl font-black text-primary">عامل</h1>
         <p className="text-muted-foreground">
-          ادخل كود الوردية ورقم تلفونك وكلمة السر. أول مرة، كلمة السر اللي
-          تكتبها هي البتبقى حقتك.
+          ادخل برقم تلفونك وكلمة السر. أول مرة، كلمة السر اللي تكتبها هي البتبقى
+          حقتك.
         </p>
       </div>
       <div className="w-full max-w-sm space-y-4">
-        <Input
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          aria-label="كود الوردية"
-          placeholder="كود الوردية"
-          value={code}
-          onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-          className="h-16 text-3xl text-center tracking-[0.4em]"
-          dir="ltr"
-          onKeyDown={(e) => e.key === 'Enter' && submit()}
-        />
         <Input
           type="tel"
           inputMode="tel"
@@ -299,7 +231,7 @@ function WorkerJoin({ onJoined }: { onJoined: () => void }) {
         </Button>
         <button
           type="button"
-          onClick={() => navigate({ to: '/' })}
+          onClick={onBack}
           className="block w-full py-3 text-lg text-center text-muted-foreground hover:text-primary"
         >
           رجوع
@@ -309,7 +241,316 @@ function WorkerJoin({ onJoined }: { onJoined: () => void }) {
   )
 }
 
-function WorkerMain({ onLoggedOut }: { onLoggedOut: () => void }) {
+/** «وردياتي»: every shift this worker is in. */
+function WorkerShifts({
+  onOpen,
+  onLoggedOut,
+}: {
+  onOpen: (shiftId: number) => void
+  onLoggedOut: () => void
+}) {
+  const navigate = useNavigate()
+  const [list, setList] = useState<ShiftList | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
+
+  const refresh = useCallback(async () => {
+    try {
+      setList(await api<ShiftList>('/api/state'))
+      setError(null)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'خطأ'
+      if (message === 'غير مصرح') {
+        clearSession()
+        onLoggedOut()
+        return
+      }
+      setError(message)
+    }
+  }, [onLoggedOut])
+
+  useEffect(() => {
+    refresh()
+    const timer = setInterval(refresh, 10000)
+    return () => clearInterval(timer)
+  }, [refresh])
+
+  if (adding)
+    return (
+      <AddShift
+        onBack={() => setAdding(false)}
+        onJoined={(shiftId) => {
+          setAdding(false)
+          onOpen(shiftId)
+        }}
+      />
+    )
+
+  if (!list) {
+    return (
+      <div className="min-h-dvh flex items-center justify-center text-muted-foreground">
+        {error ? error : <Loader2 className="animate-spin h-8 w-8" />}
+      </div>
+    )
+  }
+
+  return (
+    <div className="min-h-dvh px-4 py-6 max-w-lg mx-auto space-y-5">
+      <header className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-black text-primary">وردياتي</h1>
+          {list.phone && (
+            <p className="text-base text-muted-foreground text-right" dir="ltr">
+              {list.phone}
+            </p>
+          )}
+        </div>
+        <Button
+          variant="ghost"
+          className="h-12 px-4 text-base"
+          onClick={() => {
+            clearSession()
+            onLoggedOut()
+            navigate({ to: '/' })
+          }}
+        >
+          <LogOut className="ml-1 h-5 w-5" /> خروج
+        </Button>
+      </header>
+
+      <Button
+        className="w-full h-16 text-2xl font-bold"
+        onClick={() => setAdding(true)}
+      >
+        <Plus className="h-7 w-7" /> إضافة وردية
+      </Button>
+
+      {list.shifts.length === 0 ? (
+        <p className="rounded-2xl border border-dashed border-border p-8 text-center text-lg text-muted-foreground">
+          ما عندك ورديات بعد — دوس «إضافة وردية» واكتب الكود اللي أداك ليهو رئيس
+          الكلة
+        </p>
+      ) : (
+        <ul className="space-y-3">
+          {list.shifts.map((s) => (
+            <li key={s.shiftId}>
+              <button
+                type="button"
+                onClick={() => onOpen(s.shiftId)}
+                aria-label={`وردية ${s.code}`}
+                className="block w-full rounded-2xl border border-primary/40 bg-card px-4 py-4 text-right space-y-2 transition-colors duration-200 hover:border-primary hover:bg-accent motion-reduce:transition-none"
+              >
+                <span className="flex items-center justify-between gap-3">
+                  <span className="text-xl font-bold truncate">
+                    {s.foremanName ?? 'رئيس الكلة'}
+                  </span>
+                  <span
+                    className="text-2xl font-black text-primary shrink-0"
+                    dir="ltr"
+                  >
+                    {s.code}
+                  </span>
+                </span>
+                <span className="flex items-center justify-between gap-3">
+                  <Badge variant="secondary" className="text-base">
+                    {TEAM_LABELS[s.team] ?? s.team}
+                  </Badge>
+                  <Badge
+                    variant={s.status === 'active' ? 'default' : 'secondary'}
+                    className="text-base"
+                  >
+                    {s.status === 'active'
+                      ? `شغالة — ${STAGE_LABELS[s.stage] ?? s.stage}`
+                      : 'انتهت'}
+                  </Badge>
+                </span>
+                <span className="block text-base text-muted-foreground">
+                  {displayName({ name: s.myName, nickname: s.myNickname })}
+                  {' · '}
+                  {formatDate(s.endedAt ?? s.createdAt)}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-bold text-primary">أرشيفي</h2>
+        <WorkerArchive token={null} />
+      </section>
+    </div>
+  )
+}
+
+/** Join a new shift by its code, with a name and category for that shift only. */
+function AddShift({
+  onBack,
+  onJoined,
+}: {
+  onBack: () => void
+  onJoined: (shiftId: number) => void
+}) {
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  // Set once the code is right and the phone is not on the foreman's list.
+  const [needsProfile, setNeedsProfile] = useState(false)
+  const [name, setName] = useState('')
+  const [nickname, setNickname] = useState('')
+  const [team, setTeam] = useState<string | null>(null)
+
+  async function submit(withProfile: boolean) {
+    if (code.trim().length < 3) {
+      toast.error('ادخل كود الوردية')
+      return
+    }
+    if (withProfile && name.trim().length < 1) {
+      toast.error('اكتب اسمك')
+      return
+    }
+    if (withProfile && !team) {
+      toast.error('اختار فريقك')
+      return
+    }
+    setBusy(true)
+    setProblem(null)
+    try {
+      const res = await api<
+        | { joined: true; shiftId: number; needsProfile?: false }
+        | { needsProfile: true }
+      >('/api/worker', {
+        body: {
+          action: 'join-shift',
+          code: code.trim(),
+          deviceId: getDeviceId(),
+          ...(withProfile && team
+            ? {
+                name: name.trim(),
+                team,
+                ...(nickname.trim() ? { nickname: nickname.trim() } : {}),
+              }
+            : {}),
+        },
+      })
+      if (res.needsProfile) {
+        setNeedsProfile(true)
+        return
+      }
+      toast.success('دخلت الوردية')
+      onJoined(res.shiftId)
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : 'صار خطأ')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="min-h-dvh flex flex-col items-center justify-center px-4 py-8 gap-6">
+      <header className="text-center space-y-2">
+        <h1 className="text-3xl font-black text-primary">إضافة وردية</h1>
+        <p className="text-muted-foreground">
+          {needsProfile
+            ? 'اكتب اسمك واختار فريقك في الوردية دي بس'
+            : 'اكتب كود الوردية اللي أداك ليهو رئيس الكلة'}
+        </p>
+      </header>
+      <div className="w-full max-w-sm space-y-4">
+        <Input
+          inputMode="numeric"
+          autoComplete="off"
+          aria-label="كود الوردية"
+          placeholder="كود الوردية"
+          value={code}
+          onChange={(e) => {
+            setCode(e.target.value.replace(/\D/g, ''))
+            setNeedsProfile(false)
+            setProblem(null)
+          }}
+          className="h-16 text-3xl text-center tracking-[0.3em]"
+          dir="ltr"
+          onKeyDown={(e) => e.key === 'Enter' && submit(needsProfile)}
+        />
+        {needsProfile && (
+          <>
+            <Input
+              aria-label="الاسم"
+              placeholder="الاسم"
+              autoComplete="name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="h-16 text-2xl text-center"
+            />
+            <Input
+              aria-label="اللقب"
+              placeholder="اللقب (اختياري)"
+              value={nickname}
+              onChange={(e) => setNickname(e.target.value)}
+              className="h-14 text-xl text-center"
+            />
+            <div
+              role="group"
+              aria-label="الفريق"
+              className="grid grid-cols-2 gap-2"
+            >
+              {WORKER_TEAMS.map((t) => (
+                <Button
+                  key={t.id}
+                  type="button"
+                  variant={team === t.id ? 'default' : 'secondary'}
+                  aria-pressed={team === t.id}
+                  className="h-14 text-xl font-bold"
+                  onClick={() => setTeam(t.id)}
+                >
+                  {t.label}
+                </Button>
+              ))}
+            </div>
+          </>
+        )}
+        {problem && (
+          <p
+            role="alert"
+            className="rounded-xl border border-destructive/60 bg-destructive/10 px-4 py-3 text-lg font-bold text-center"
+          >
+            {problem}
+          </p>
+        )}
+        <Button
+          onClick={() => submit(needsProfile)}
+          disabled={busy}
+          className="w-full h-16 text-2xl font-bold"
+        >
+          {busy ? (
+            <Loader2 className="animate-spin" />
+          ) : needsProfile ? (
+            'ادخل الوردية'
+          ) : (
+            'التالي'
+          )}
+        </Button>
+        <button
+          type="button"
+          onClick={onBack}
+          className="block w-full py-3 text-lg text-center text-muted-foreground hover:text-primary"
+        >
+          رجوع لوردياتي
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function WorkerMain({
+  shiftId,
+  onBack,
+  onLoggedOut,
+}: {
+  shiftId: number
+  onBack: () => void
+  onLoggedOut: () => void
+}) {
   const navigate = useNavigate()
   const tokenRef = useRef<string | null>(null)
   const [state, setState] = useState<WorkerState | null>(null)
@@ -320,9 +561,7 @@ function WorkerMain({ onLoggedOut }: { onLoggedOut: () => void }) {
 
   const refresh = useCallback(async () => {
     try {
-      const res = await api<WorkerState>('/api/state', {
-        token: tokenRef.current ?? undefined,
-      })
+      const res = await api<WorkerState>(`/api/state?shift=${shiftId}`)
       setState(res)
       setError(null)
       const fresh = res.notifications.filter((n) => n.id > lastNotifId.current)
@@ -346,7 +585,7 @@ function WorkerMain({ onLoggedOut }: { onLoggedOut: () => void }) {
       }
       setError(message)
     }
-  }, [onLoggedOut])
+  }, [onLoggedOut, shiftId])
 
   useEffect(() => {
     const session = loadSession()
@@ -364,7 +603,7 @@ function WorkerMain({ onLoggedOut }: { onLoggedOut: () => void }) {
     setQrntBusy(true)
     try {
       await api('/api/worker', {
-        body: { action: 'qrnt' },
+        body: { action: 'qrnt', shiftId },
         token: tokenRef.current ?? undefined,
       })
       toast.success('انرسلت القرنة — كل العمال وصلهم التنبيه')
@@ -392,8 +631,17 @@ function WorkerMain({ onLoggedOut }: { onLoggedOut: () => void }) {
 
   if (!state) {
     return (
-      <div className="min-h-dvh flex items-center justify-center text-muted-foreground">
-        {error ? error : <Loader2 className="animate-spin h-8 w-8" />}
+      <div className="min-h-dvh flex flex-col items-center justify-center gap-4 px-4 text-lg text-muted-foreground">
+        {error ? (
+          <>
+            <p role="alert">{error}</p>
+            <Button className="h-14 px-6 text-xl font-bold" onClick={onBack}>
+              رجوع لوردياتي
+            </Button>
+          </>
+        ) : (
+          <Loader2 className="animate-spin h-8 w-8" />
+        )}
       </div>
     )
   }
@@ -410,6 +658,13 @@ function WorkerMain({ onLoggedOut }: { onLoggedOut: () => void }) {
 
   return (
     <div className="min-h-dvh px-4 py-6 max-w-lg mx-auto space-y-6">
+      <Button
+        variant="secondary"
+        className="h-14 px-5 text-xl font-bold"
+        onClick={onBack}
+      >
+        <ChevronRight className="h-6 w-6" /> وردياتي
+      </Button>
       <header className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-black text-primary">
@@ -444,7 +699,11 @@ function WorkerMain({ onLoggedOut }: { onLoggedOut: () => void }) {
 
         <TabsContent value="shift" className="space-y-5 pt-4">
           <div className="rounded-2xl border border-primary/40 bg-card p-5 text-center space-y-1">
-            <p className="text-base text-muted-foreground">وردية رقم</p>
+            <p className="text-base text-muted-foreground">
+              {state.foremanName
+                ? `وردية ${state.foremanName}`
+                : 'وردية رقم'}
+            </p>
             <p
               className="text-4xl font-black tracking-[0.3em] text-primary"
               dir="ltr"

@@ -20,7 +20,7 @@ export const Route = createFileRoute('/')({
 })
 
 const ROLES = [
-  { to: '/worker', label: 'عامل', hint: 'دخول بكود الوردية واختيار اسمك' },
+  { to: '/worker', label: 'عامل', hint: 'دخول برقم تلفونك — تشوف كل وردياتك' },
   {
     to: '/foreman',
     label: 'رئيس الكلة',
@@ -29,17 +29,17 @@ const ROLES = [
   {
     to: '/stakeholder',
     label: 'مستثمر',
-    hint: 'دخول بكودك السري — تشوف حسابك بس',
-  },
-  {
-    to: '/stakeholder',
-    label: 'أصحاب الخط',
-    hint: 'دخول بكودك السري — تشوف حسابك بس',
+    hint: 'دخول برقم تلفونك — تشوف رؤساء الكلة المربوطين بيك',
   },
   {
     to: '/stakeholder',
     label: 'صاحب اللوري',
-    hint: 'دخول بكودك السري — تشوف حسابك بس',
+    hint: 'دخول برقم تلفونك — تشوف رؤساء الكلة المربوطين بيك',
+  },
+  {
+    to: '/stakeholder',
+    label: 'صاحب الخط',
+    hint: 'دخول برقم تلفونك — تشوف رؤساء الكلة المربوطين بيك',
   },
 ] as const
 
@@ -58,6 +58,7 @@ function Home() {
     const session = loadSession()
     if (session?.role === 'foreman') navigate({ to: '/foreman-app' })
     else if (session?.role === 'worker') navigate({ to: '/worker' })
+    else if (session?.role === 'partner') navigate({ to: '/stakeholder' })
     window.addEventListener('beforeinstallprompt', handler)
     return () => window.removeEventListener('beforeinstallprompt', handler)
   }, [navigate])

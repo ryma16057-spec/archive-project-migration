@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, createFileRoute } from '@tanstack/react-router'
-import { Loader2, LogOut } from 'lucide-react'
+import { ChevronRight, Loader2, LogOut, Search } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/password-input'
 import {
   api,
   clearSession,
@@ -14,15 +15,16 @@ import {
   saveSession,
   syncPush,
 } from '@/lib/client'
-import { STAKEHOLDER_LABELS, formatAmount } from '@/lib/shared'
+import { WORKER_MIN_PASSWORD } from '@/lib/credentials'
+import { STAKEHOLDER_LABELS, foremanMatches, formatAmount } from '@/lib/shared'
 
 export const Route = createFileRoute('/stakeholder')({
   head: () => ({
     meta: [
-      { title: 'أصحاب الحقوق — وردية الدهابة' },
-      { name: 'description', content: 'مستثمر، أصحاب الخط، صاحب اللوري: ادخل بكودك السري وشوف حسابك.' },
-      { property: 'og:title', content: 'أصحاب الحقوق — وردية الدهابة' },
-      { property: 'og:description', content: 'مستثمر، أصحاب الخط، صاحب اللوري: ادخل بكودك السري وشوف حسابك.' },
+      { title: 'الشركاء — وردية الدهابة' },
+      { name: 'description', content: 'مستثمر، صاحب اللوري، صاحب الخط: ادخل برقم تلفونك وشوف رؤساء الكلة المربوطين بيك.' },
+      { property: 'og:title', content: 'الشركاء — وردية الدهابة' },
+      { property: 'og:description', content: 'مستثمر، صاحب اللوري، صاحب الخط: ادخل برقم تلفونك وشوف رؤساء الكلة المربوطين بيك.' },
       { property: 'og:type', content: 'website' },
       { name: 'twitter:card', content: 'summary' },
     ],
@@ -44,6 +46,7 @@ type Payout = {
 type StakeholderState = {
   role: 'stakeholder'
   me: { id: number; type: string; label: string | null }
+  foreman?: { name: string | null; phone: string } | null
   payouts: Payout[]
   notifications: {
     id: number
@@ -53,18 +56,45 @@ type StakeholderState = {
   }[]
 }
 
+type PartnerLink = {
+  id: number
+  type: string
+  label: string | null
+  foremanName: string | null
+  foremanPhone: string
+}
+
+type PartnerList = {
+  role: 'partner'
+  view: 'list'
+  phone: string | null
+  links: PartnerLink[]
+}
+
 function StakeholderPage() {
   const navigate = useNavigate()
-  const [phase, setPhase] = useState<'loading' | 'code' | 'main'>('loading')
+  // 'partner' signs in by phone and sees his foremen; 'code' is the older sign-in by a code.
+  const [phase, setPhase] = useState<'loading' | 'login' | 'partner' | 'code'>(
+    'loading',
+  )
+  const [openLink, setOpenLink] = useState<number | null>(null)
 
   useEffect(() => {
     const session = loadSession()
-    if (session && session.role === 'stakeholder') {
+    if (session && session.role === 'partner') {
       syncPush(session.token)
-      setPhase('main')
-    } else {
+      setPhase('partner')
+    } else if (session && session.role === 'stakeholder') {
+      syncPush(session.token)
       setPhase('code')
+    } else {
+      setPhase('login')
     }
+  }, [])
+
+  const loggedOut = useCallback(() => {
+    setOpenLink(null)
+    setPhase('login')
   }, [])
 
   if (phase === 'loading') {
@@ -74,40 +104,66 @@ function StakeholderPage() {
       </div>
     )
   }
-  if (phase === 'main')
-    return <StakeholderMain onLoggedOut={() => setPhase('code')} />
-  return (
-    <StakeholderLogin
-      onDone={() => setPhase('main')}
-      onBack={() => navigate({ to: '/' })}
-    />
-  )
+  if (phase === 'login')
+    return (
+      <StakeholderLogin
+        onDone={(role) => setPhase(role === 'partner' ? 'partner' : 'code')}
+        onBack={() => navigate({ to: '/' })}
+      />
+    )
+  if (phase === 'code')
+    return <StakeholderMain path="/api/state" onLoggedOut={loggedOut} />
+  if (openLink !== null)
+    return (
+      <StakeholderMain
+        key={openLink}
+        path={`/api/state?partner=${openLink}`}
+        onBack={() => setOpenLink(null)}
+        onLoggedOut={loggedOut}
+      />
+    )
+  return <PartnerForemen onOpen={setOpenLink} onLoggedOut={loggedOut} />
 }
 
 function StakeholderLogin({
   onDone,
   onBack,
 }: {
-  onDone: () => void
+  onDone: (role: 'partner' | 'stakeholder') => void
   onBack: () => void
 }) {
+  const [mode, setMode] = useState<'phone' | 'code'>('phone')
+  const [phone, setPhone] = useState('')
+  const [pin, setPin] = useState('')
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
 
   async function submit() {
-    if (code.trim().length < 3) {
+    if (mode === 'code' && code.trim().length < 4) {
       toast.error('ادخل الكود السري اللي عطاك ياها رئيس الكلة')
+      return
+    }
+    if (mode === 'phone' && phone.trim().length < 9) {
+      toast.error('اكتب رقم التلفون صح')
+      return
+    }
+    if (mode === 'phone' && pin.length < WORKER_MIN_PASSWORD) {
+      toast.error(`كلمة السر لازم تكون ${WORKER_MIN_PASSWORD} خانات على الأقل`)
       return
     }
     setBusy(true)
     try {
+      const role = mode === 'phone' ? 'partner' : 'stakeholder'
       const res = await api<{ token: string }>('/api/auth', {
-        body: { action: 'stakeholder-login', code: code.trim() },
+        body:
+          mode === 'phone'
+            ? { action: 'partner-login', phone: phone.trim(), pin }
+            : { action: 'stakeholder-login', code: code.trim() },
       })
-      saveSession({ token: res.token, role: 'stakeholder' })
+      saveSession({ token: res.token, role })
       const push = await enablePush(res.token)
       if (push.ok) toast.success('التنبيهات مفعّلة — توصلك حتى والتطبيق مقفول')
-      onDone()
+      onDone(role)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'صار خطأ')
     } finally {
@@ -118,22 +174,51 @@ function StakeholderLogin({
   return (
     <div className="min-h-dvh flex flex-col items-center justify-center px-4 gap-8">
       <div className="text-center space-y-2">
-        <h1 className="text-4xl font-black text-primary">أصحاب الحقوق</h1>
+        <h1 className="text-4xl font-black text-primary">الشركاء</h1>
         <p className="text-muted-foreground">
-          مستثمر · أصحاب الخط · صاحب اللوري — ادخل بكودك السري وتشوف حسابك بس
+          {mode === 'phone'
+            ? 'مستثمر · صاحب اللوري · صاحب الخط — ادخل برقم تلفونك وكلمة السر. أول مرة، كلمة السر اللي تكتبها هي البتبقى حقتك.'
+            : 'ادخل بالكود السري اللي أداك ليهو رئيس الكلة'}
         </p>
       </div>
       <div className="w-full max-w-sm space-y-4">
-        <Input
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          placeholder="الكود السري"
-          value={code}
-          onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-          className="h-16 text-3xl text-center tracking-[0.4em]"
-          dir="ltr"
-          onKeyDown={(e) => e.key === 'Enter' && submit()}
-        />
+        {mode === 'phone' ? (
+          <>
+            <Input
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              aria-label="رقم التلفون"
+              placeholder="رقم التلفون"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              className="h-16 text-2xl text-center"
+              dir="ltr"
+              onKeyDown={(e) => e.key === 'Enter' && submit()}
+            />
+            <PasswordInput
+              autoComplete="current-password"
+              aria-label="كلمة السر"
+              placeholder="كلمة السر (8 خانات على الأقل)"
+              value={pin}
+              onChange={(e) => setPin(e.target.value)}
+              className="h-16 text-xl text-center"
+              onKeyDown={(e) => e.key === 'Enter' && submit()}
+            />
+          </>
+        ) : (
+          <Input
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            aria-label="الكود السري"
+            placeholder="الكود السري"
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+            className="h-16 text-2xl text-center tracking-[0.2em]"
+            dir="ltr"
+            onKeyDown={(e) => e.key === 'Enter' && submit()}
+          />
+        )}
         <Button
           onClick={submit}
           disabled={busy}
@@ -141,6 +226,15 @@ function StakeholderLogin({
         >
           {busy ? <Loader2 className="animate-spin" /> : 'دخول'}
         </Button>
+        <button
+          type="button"
+          onClick={() => setMode(mode === 'phone' ? 'code' : 'phone')}
+          className="block w-full py-3 text-lg font-bold text-center text-primary hover:underline"
+        >
+          {mode === 'phone'
+            ? 'عندي كود قديم من رئيس الكلة'
+            : 'دخول برقم التلفون'}
+        </button>
         <button
           type="button"
           onClick={onBack}
@@ -153,7 +247,142 @@ function StakeholderLogin({
   )
 }
 
-function StakeholderMain({ onLoggedOut }: { onLoggedOut: () => void }) {
+/** Every foreman linked to this partner, with search by foreman name. */
+function PartnerForemen({
+  onOpen,
+  onLoggedOut,
+}: {
+  onOpen: (linkId: number) => void
+  onLoggedOut: () => void
+}) {
+  const navigate = useNavigate()
+  const [list, setList] = useState<PartnerList | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+
+  const refresh = useCallback(async () => {
+    try {
+      setList(await api<PartnerList>('/api/state'))
+      setError(null)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'خطأ'
+      if (message === 'غير مصرح') {
+        clearSession()
+        onLoggedOut()
+        return
+      }
+      setError(message)
+    }
+  }, [onLoggedOut])
+
+  useEffect(() => {
+    refresh()
+    const timer = setInterval(refresh, 10000)
+    return () => clearInterval(timer)
+  }, [refresh])
+
+  if (!list) {
+    return (
+      <div className="min-h-dvh flex items-center justify-center text-muted-foreground">
+        {error ? error : <Loader2 className="animate-spin h-8 w-8" />}
+      </div>
+    )
+  }
+
+  const shown = list.links.filter((l) => foremanMatches(l, query))
+
+  return (
+    <div className="min-h-dvh px-4 py-6 max-w-lg mx-auto space-y-5">
+      <header className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-black text-primary">رؤساء الكلة</h1>
+          {list.phone && (
+            <p className="text-base text-muted-foreground text-right" dir="ltr">
+              {list.phone}
+            </p>
+          )}
+        </div>
+        <Button
+          variant="ghost"
+          className="h-12 px-4 text-base"
+          onClick={() => {
+            clearSession()
+            onLoggedOut()
+            navigate({ to: '/' })
+          }}
+        >
+          <LogOut className="ml-1 h-5 w-5" /> خروج
+        </Button>
+      </header>
+
+      {list.links.length === 0 ? (
+        <p className="rounded-2xl border border-dashed border-border p-8 text-center text-lg text-muted-foreground">
+          ما فيه رئيس كلة ضافك بعد — أديه رقم تلفونك عشان يضيفك، وبيظهر هنا
+          براهو
+        </p>
+      ) : (
+        <>
+          <div className="relative">
+            <Search className="pointer-events-none absolute start-4 top-1/2 h-6 w-6 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              aria-label="بحث في رؤساء الكلة"
+              placeholder="بحث باسم رئيس الكلة"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="h-14 ps-13 text-xl"
+            />
+          </div>
+          <p className="text-base text-muted-foreground">
+            {shown.length} من {list.links.length}
+          </p>
+          {shown.length === 0 && (
+            <p className="py-4 text-center text-lg text-muted-foreground">
+              ما لقينا رئيس كلة بهذا الاسم
+            </p>
+          )}
+          <ul className="space-y-3">
+            {shown.map((l) => (
+              <li key={l.id}>
+                <button
+                  type="button"
+                  onClick={() => onOpen(l.id)}
+                  aria-label={`رئيس الكلة ${l.foremanName ?? l.foremanPhone}`}
+                  className="block w-full rounded-2xl border border-primary/40 bg-card px-4 py-4 text-right space-y-1 transition-colors duration-200 hover:border-primary hover:bg-accent motion-reduce:transition-none"
+                >
+                  <span className="flex items-center justify-between gap-3">
+                    <span className="text-xl font-bold truncate">
+                      {l.foremanName ?? 'رئيس كلة'}
+                    </span>
+                    <Badge variant="secondary" className="shrink-0 text-base">
+                      {STAKEHOLDER_LABELS[l.type] ?? l.type}
+                    </Badge>
+                  </span>
+                  <span
+                    className="block text-base text-muted-foreground text-right"
+                    dir="ltr"
+                  >
+                    {l.foremanPhone}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  )
+}
+
+function StakeholderMain({
+  path,
+  onBack,
+  onLoggedOut,
+}: {
+  path: string
+  onBack?: () => void
+  onLoggedOut: () => void
+}) {
   const navigate = useNavigate()
   const tokenRef = useRef<string | null>(null)
   const [state, setState] = useState<StakeholderState | null>(null)
@@ -163,9 +392,7 @@ function StakeholderMain({ onLoggedOut }: { onLoggedOut: () => void }) {
 
   const refresh = useCallback(async () => {
     try {
-      const res = await api<StakeholderState>('/api/state', {
-        token: tokenRef.current ?? undefined,
-      })
+      const res = await api<StakeholderState>(path)
       setState(res)
       setError(null)
       const fresh = res.notifications.filter((n) => n.id > lastNotifId.current)
@@ -189,11 +416,14 @@ function StakeholderMain({ onLoggedOut }: { onLoggedOut: () => void }) {
       }
       setError(message)
     }
-  }, [onLoggedOut])
+  }, [onLoggedOut, path])
 
   useEffect(() => {
     const session = loadSession()
-    if (!session || session.role !== 'stakeholder') {
+    if (
+      !session ||
+      (session.role !== 'stakeholder' && session.role !== 'partner')
+    ) {
       onLoggedOut()
       return
     }
@@ -205,8 +435,19 @@ function StakeholderMain({ onLoggedOut }: { onLoggedOut: () => void }) {
 
   if (!state) {
     return (
-      <div className="min-h-dvh flex items-center justify-center text-muted-foreground">
-        {error ? error : <Loader2 className="animate-spin h-8 w-8" />}
+      <div className="min-h-dvh flex flex-col items-center justify-center gap-4 px-4 text-lg text-muted-foreground">
+        {error ? (
+          <>
+            <p role="alert">{error}</p>
+            {onBack && (
+              <Button className="h-14 px-6 text-xl font-bold" onClick={onBack}>
+                رجوع للقائمة
+              </Button>
+            )}
+          </>
+        ) : (
+          <Loader2 className="animate-spin h-8 w-8" />
+        )}
       </div>
     )
   }
@@ -217,25 +458,38 @@ function StakeholderMain({ onLoggedOut }: { onLoggedOut: () => void }) {
 
   return (
     <div className="min-h-dvh px-4 py-6 max-w-lg mx-auto space-y-6">
+      {onBack && (
+        <Button
+          variant="secondary"
+          className="h-14 px-5 text-xl font-bold"
+          onClick={onBack}
+        >
+          <ChevronRight className="h-6 w-6" /> رؤساء الكلة
+        </Button>
+      )}
       <header className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-black text-primary">
-            {STAKEHOLDER_LABELS[state.me.type]}
+        <div className="min-w-0">
+          <h1 className="text-2xl font-black text-primary truncate">
+            {state.foreman
+              ? (state.foreman.name ?? state.foreman.phone)
+              : STAKEHOLDER_LABELS[state.me.type]}
           </h1>
-          {state.me.label && (
-            <p className="text-muted-foreground">{state.me.label}</p>
-          )}
+          <p className="text-lg text-muted-foreground">
+            {state.foreman
+              ? `إنت ${STAKEHOLDER_LABELS[state.me.type] ?? state.me.type} عنده`
+              : (state.me.label ?? '')}
+          </p>
         </div>
         <Button
           variant="ghost"
-          size="sm"
+          className="h-12 px-4 text-base"
           onClick={() => {
             clearSession()
             onLoggedOut()
             navigate({ to: '/' })
           }}
         >
-          <LogOut className="ml-1 h-4 w-4" /> خروج
+          <LogOut className="ml-1 h-5 w-5" /> خروج
         </Button>
       </header>
 

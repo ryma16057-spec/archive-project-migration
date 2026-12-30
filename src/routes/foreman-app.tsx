@@ -46,6 +46,7 @@ import {
   STAGES,
   STAGE_LABELS,
   STAKEHOLDER_LABELS,
+  STAKEHOLDER_TYPES,
   TEAM_LABELS,
   WORKER_TEAMS,
   displayName,
@@ -83,6 +84,7 @@ const SEEN_JOIN_KEY = 'wardiya_seen_join'
 
 type ForemanState = {
   role: 'foreman'
+  me: { name: string | null; phone: string }
   activeShift: {
     id: number
     code: string
@@ -91,7 +93,13 @@ type ForemanState = {
     workers: WorkerRow[]
     absences: { workerId: number; stage: string }[]
   } | null
-  stakeholders: { id: number; type: string; label: string | null }[]
+  stakeholders: {
+    id: number
+    type: string
+    label: string | null
+    phone: string | null
+    registered: boolean
+  }[]
   notifications: {
     id: number
     title: string
@@ -128,10 +136,6 @@ function ForemanApp() {
   const [endAmount, setEndAmount] = useState('')
   const [burnWorker, setBurnWorker] = useState<WorkerRow | null>(null)
   const [newCode, setNewCode] = useState<string | null>(null)
-  const [createdStakeholder, setCreatedStakeholder] = useState<{
-    label: string
-    code: string
-  } | null>(null)
   const [query, setQuery] = useState('')
   // Removing a burn mark deletes it, so it asks first.
   const [removeBurn, setRemoveBurn] = useState<{
@@ -223,7 +227,14 @@ function ForemanApp() {
   return (
     <div className="min-h-dvh px-4 py-6 max-w-lg mx-auto space-y-6">
       <header className="flex items-center justify-between">
-        <h1 className="text-2xl font-black text-primary">رئيس الكلة</h1>
+        <div className="min-w-0">
+          <h1 className="text-2xl font-black text-primary">رئيس الكلة</h1>
+          {state.me.name && (
+            <p className="text-lg text-muted-foreground truncate">
+              {state.me.name}
+            </p>
+          )}
+        </div>
         <Button
           variant="ghost"
           className="h-12 px-4 text-base"
@@ -235,6 +246,12 @@ function ForemanApp() {
           <LogOut className="ml-1 h-5 w-5" /> خروج
         </Button>
       </header>
+
+      {!state.me.name && (
+        <ForemanNameForm
+          onSave={(name) => action({ action: 'set-name', name })}
+        />
+      )}
 
       {joinNotices.length > 0 && (
         <section
@@ -280,7 +297,7 @@ function ForemanApp() {
             جديدة
           </TabsTrigger>
           <TabsTrigger value="accounts" className="text-base">
-            الأكواد
+            الشركاء
           </TabsTrigger>
           <TabsTrigger value="archive" className="text-base">
             الأرشيف
@@ -461,52 +478,39 @@ function ForemanApp() {
 
         <TabsContent value="accounts" className="space-y-4 pt-4">
           <p className="text-base text-muted-foreground">
-            أنشئ كود سري لكل مستثمر أو صاحب خط أو صاحب لوري — الكود يظهر لك مرة
-            وحدة، سلّمه له. مبالغهم تكتبها من تبويب الأرشيف بعد نهاية كل وردية.
+            ضيف المستثمر أو صاحب اللوري أو صاحب الخط برقم تلفونه — حتى لو لسه
+            ما سجل. أول ما يدخل برقمه بيلقاك في حسابه. مبالغهم تكتبها من تبويب
+            الأرشيف بعد نهاية كل وردية.
           </p>
-          <div className="grid grid-cols-3 gap-2">
-            {(['investor', 'line', 'lorry'] as const).map((type) => (
-              <Button
-                key={type}
-                variant="secondary"
-                className="h-14 text-base font-bold"
-                onClick={async () => {
-                  try {
-                    const res = await api<{ id: number; code: string }>(
-                      '/api/foreman',
-                      {
-                        body: { action: 'add-stakeholder', type },
-                        token: token.current ?? undefined,
-                      },
-                    )
-                    setCreatedStakeholder({
-                      label: STAKEHOLDER_LABELS[type] ?? type,
-                      code: res.code,
-                    })
-                    await refresh()
-                  } catch (err) {
-                    toast.error(err instanceof Error ? err.message : 'صار خطأ')
-                  }
-                }}
-              >
-                + {STAKEHOLDER_LABELS[type]}
-              </Button>
-            ))}
-          </div>
+          <AddPartnerForm onAdded={refresh} />
           {state.stakeholders.length === 0 ? (
-            <p className="text-center text-muted-foreground py-6">
-              ما فيه أكواد بعد
+            <p className="text-center text-lg text-muted-foreground py-6">
+              ما فيه شركاء بعد
             </p>
           ) : (
             state.stakeholders.map((s) => (
               <div
                 key={s.id}
-                className="flex items-center justify-between rounded-xl border border-border bg-card px-4 py-3"
+                className="rounded-xl border border-border bg-card px-4 py-3 space-y-1"
               >
-                <span className="font-bold">{STAKEHOLDER_LABELS[s.type]}</span>
-                {s.label && (
-                  <span className="text-muted-foreground">{s.label}</span>
-                )}
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-lg font-bold truncate">
+                    {s.label ?? STAKEHOLDER_LABELS[s.type]}
+                  </span>
+                  <Badge variant="secondary" className="shrink-0 text-base">
+                    {STAKEHOLDER_LABELS[s.type]}
+                  </Badge>
+                </div>
+                <div className="flex items-center justify-between gap-3 text-base text-muted-foreground">
+                  <span dir="ltr">{s.phone ?? ''}</span>
+                  <span>
+                    {s.phone === null
+                      ? 'بيدخل بكود'
+                      : s.registered
+                        ? 'مسجل'
+                        : 'لسه ما سجل'}
+                  </span>
+                </div>
               </div>
             ))
           )}
@@ -703,39 +707,138 @@ function ForemanApp() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Stakeholder code dialog */}
-      <Dialog
-        open={createdStakeholder !== null}
-        onOpenChange={(open) => !open && setCreatedStakeholder(null)}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="text-2xl">
-              كود {createdStakeholder?.label}
-            </DialogTitle>
-            <DialogDescription>
-              سجّل الكود الحين — ما راح يظهر مرة ثانية. سلّمه لصاحب الحق.
-            </DialogDescription>
-          </DialogHeader>
-          <p
-            className="text-4xl font-black text-center tracking-[0.1em] text-primary"
-            dir="ltr"
-          >
-            {createdStakeholder?.code}
-          </p>
-          <Button
-            className="h-14 text-xl font-bold"
-            onClick={async () => {
-              const ok = await copyText(createdStakeholder?.code ?? '')
-              if (ok) toast('تم النسخ')
-              else toast.error('ما قدرنا ننسخ — انسخه بيديك')
-            }}
-          >
-            <Copy className="ml-2 h-5 w-5" /> نسخ الكود
-          </Button>
-        </DialogContent>
-      </Dialog>
     </div>
+  )
+}
+
+/** Shown to a foreman who has no name yet: workers and partners find him by it. */
+function ForemanNameForm({
+  onSave,
+}: {
+  onSave: (name: string) => Promise<boolean>
+}) {
+  const [name, setName] = useState('')
+  return (
+    <section className="rounded-2xl border border-primary/40 bg-card p-4 space-y-3">
+      <h2 className="text-xl font-bold text-primary">اكتب اسمك</h2>
+      <p className="text-base text-muted-foreground">
+        العمال والشركاء بيشوفوك بيهو في قوايمهم.
+      </p>
+      <div className="flex gap-2">
+        <Input
+          aria-label="اسم رئيس الكلة"
+          placeholder="اسمك"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          className="h-14 text-xl"
+        />
+        <Button
+          className="h-14 px-6 text-xl font-bold shrink-0"
+          onClick={async () => {
+            if (name.trim().length < 2) {
+              toast.error('اكتب اسمك')
+              return
+            }
+            if (await onSave(name.trim())) toast.success('تم حفظ الاسم')
+          }}
+        >
+          حفظ
+        </Button>
+      </div>
+    </section>
+  )
+}
+
+/** Add a partner by phone, name and type, before or after he registers. */
+function AddPartnerForm({ onAdded }: { onAdded: () => Promise<void> }) {
+  const [phone, setPhone] = useState('')
+  const [name, setName] = useState('')
+  const [type, setType] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function add() {
+    if (phone.trim().length < 9) {
+      toast.error('اكتب رقم التلفون صح')
+      return
+    }
+    if (name.trim().length < 2) {
+      toast.error('اكتب اسم الشريك')
+      return
+    }
+    if (!type) {
+      toast.error('اختار نوع الشريك')
+      return
+    }
+    setBusy(true)
+    try {
+      const res = await api<{ registered: boolean }>('/api/foreman', {
+        body: {
+          action: 'add-partner',
+          phone: phone.trim(),
+          name: name.trim(),
+          type,
+        },
+      })
+      toast.success(
+        res.registered
+          ? 'تمت الإضافة — ظهرت في حسابه'
+          : 'تمت الإضافة — أول ما يسجل برقمه بيلقاك في حسابه',
+      )
+      setPhone('')
+      setName('')
+      setType(null)
+      await onAdded()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'صار خطأ')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section
+      aria-label="إضافة شريك"
+      className="rounded-2xl border border-border bg-card p-4 space-y-3"
+    >
+      <Input
+        type="tel"
+        inputMode="tel"
+        aria-label="رقم تلفون الشريك"
+        placeholder="رقم تلفون الشريك"
+        value={phone}
+        onChange={(e) => setPhone(e.target.value)}
+        className="h-14 text-xl text-center"
+        dir="ltr"
+      />
+      <Input
+        aria-label="اسم الشريك"
+        placeholder="اسم الشريك"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        className="h-14 text-xl text-center"
+      />
+      <div role="group" aria-label="نوع الشريك" className="grid grid-cols-3 gap-2">
+        {STAKEHOLDER_TYPES.map((t) => (
+          <Button
+            key={t.id}
+            type="button"
+            variant={type === t.id ? 'default' : 'secondary'}
+            aria-pressed={type === t.id}
+            className="h-14 px-1 text-base font-bold whitespace-normal leading-tight"
+            onClick={() => setType(t.id)}
+          >
+            {t.label}
+          </Button>
+        ))}
+      </div>
+      <Button
+        className="w-full h-14 text-xl font-bold"
+        disabled={busy}
+        onClick={add}
+      >
+        {busy ? <Loader2 className="animate-spin" /> : 'إضافة شريك'}
+      </Button>
+    </section>
   )
 }
 
@@ -938,7 +1041,7 @@ function ArchiveList({
               <p className="font-bold text-primary">حسابات الشركاء</p>
               {stakeholders.length === 0 && (
                 <p className="text-base text-muted-foreground">
-                  ما فيه شركاء مسجلين — أنشئ أكوادهم من تبويب «الأكواد»
+                  ما فيه شركاء — ضيفهم من تبويب «الشركاء»
                 </p>
               )}
               {stakeholders.map((st) => {

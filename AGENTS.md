@@ -35,8 +35,10 @@ use the editor.
 
 - All user-facing text is Sudanese-flavoured Arabic, RTL, dark-only black/gold theme (tokens in `src/styles.css`). Why: carried over from the original app.
 - Foreman sign-up is open to anyone, so every foreman-side read and write is filtered by the signed-in foreman's account (shifts, stakeholders, notifications, push subscriptions). Why: foremen are strangers to each other.
-- Sign-in is app-built (phone + password for foreman/worker, generated code for stakeholders), not Lovable Cloud auth. Why: users have no email. Rules live in `src/lib/credentials.ts`; hashing, attempt limits and the httpOnly cookie session in `src/lib/auth.server.ts`.
+- Sign-in is app-built (phone + password, one `accounts` row per phone, for foreman, worker and partner; older stakeholders may still sign in by a generated code), not Lovable Cloud auth. Why: users have no email. Rules live in `src/lib/credentials.ts`; hashing, attempt limits and the httpOnly cookie session in `src/lib/auth.server.ts`.
 - Every table is closed to the browser (RLS on, no policies, no anon/authenticated grants). Read and write only in `src/lib/*.server.ts` with `supabaseAdmin`, after `getSession(request)`. Why: the database cannot tell who signed in with an app-built session.
 - The screens call `/api/*` server routes (`src/routes/api/*.ts`, thin files that dynamic-import `src/lib/api.server.ts`) and poll `/api/state`. POST handlers accept only JSON bodies. Why: keeps the original API contract and blocks cross-site form posts.
 - Web push uses `@block65/webcrypto-web-push`, never the Node `web-push` package. Why: server code runs on a Worker runtime. Send at most 6 pushes at a time.
 - `public/sw.js` is a push-only worker with no caching; do not add offline caching to it.
+- A worker or partner account links to many shifts or foremen through rows (`workers.account_id`, `stakeholders.account_id`); the session never holds a shift. Every per-shift or per-foreman request names the shift or link and the server checks that the row belongs to the session's account. Why: one person works with many foremen, and nobody may see another person's list.
+- A row a foreman adds by phone (worker or partner) is linked to the account when that phone signs in. Why: foremen add people before they register.
